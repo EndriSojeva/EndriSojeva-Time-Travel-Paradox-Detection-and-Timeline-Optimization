@@ -1,10 +1,12 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from timetravel.repair import SearchLimits, repair_timeline
+from timetravel.graph import get_event
+from timetravel.repair import RepairEdit, SearchLimits, repair_timeline
 from timetravel.scenarios import load_scenario, parse_scenario
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,6 +35,25 @@ def test_explored_limit_is_independent_of_edits_and_returned_count(method):
     assert result.metrics.alternatives_explored == 1
     assert result.metrics.candidates_explored == 2 and len(result.alternatives) == 1
     assert result.best.report.consistent
+
+
+def test_reaching_same_timeline_in_two_orders_counts_once():
+    scenario = load_scenario(CONFLICT)
+    edits = (RepairEdit("prevent_travel", "trip-one"), RepairEdit("prevent_travel", "trip-two"))
+    result = repair_timeline(scenario.graph, scenario.constraints, edits=edits, use_greedy_bound=False)
+    assert result.status == "no_solution"
+    assert result.metrics.candidates_explored == 4
+    assert result.metrics.alternatives_explored == 3  # Both edit orders reach the same new timeline.
+
+
+def test_returning_to_initial_timeline_does_not_spend_an_alternative():
+    scenario = load_scenario(CONFLICT)
+    event = get_event(scenario.graph, "report_a")
+    edits = (RepairEdit("modify_event", event.id, replace(event, label="Relabeled")),
+             RepairEdit("modify_event", event.id, event))
+    result = repair_timeline(scenario.graph, scenario.constraints, edits=edits,
+                             limits=SearchLimits(max_explored_alternatives=1), use_greedy_bound=False)
+    assert result.status == "no_solution" and result.metrics.alternatives_explored == 1
 
 
 def test_streamlit_uses_same_upload_across_graph_detection_and_repair():

@@ -263,7 +263,7 @@ class SearchContext:
         identity = key if self.state_only else (key, path)
         if identity not in self.explored:
             limit = self.limits.max_explored_alternatives
-            if limit is not None and len(self.explored) >= limit:
+            if limit is not None and self.metrics.alternatives_explored >= limit:
                 self.limit_reason = "explored alternatives"
                 return None
             self.explored.add(identity)
@@ -302,6 +302,7 @@ def repair_timeline(graph: nx.DiGraph, constraints: Sequence[TimelineConstraint]
     if track_prefix_pruning and method == "branch_and_bound":
         context.metrics.raw_prefix_descendants_pruned = 0
     original = SearchState(graph, report, (1 << len(catalog)) - 1, _timeline_key(graph))
+    context.explored.add(original.key if context.state_only else (original.key, ()))
     if report.consistent:
         states, status = (original,), RepairStatus.ALREADY_CONSISTENT
     elif method == "greedy":
