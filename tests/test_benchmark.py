@@ -9,9 +9,10 @@ import nbformat
 import pytest
 from nbclient import NotebookClient
 
-from experiments.benchmark import exhaustive_oracle, raw_prefix_count, run_benchmark
+from experiments.benchmark import exhaustive_oracle, raw_prefix_count, run_benchmark, score_violations
 from experiments.generate_scenarios import ScenarioSpec, generate_scenario
 from timetravel.detection import detect_paradoxes
+from timetravel.constraints import ConstraintViolation
 from timetravel.graph import build_graph
 from timetravel.models import Event, StateChange
 from timetravel.repair import SearchLimits, default_edits, repair_timeline
@@ -55,10 +56,20 @@ def test_pruning_counts_disjoint_unvisited_raw_descendants():
                              use_greedy_bound=False, track_prefix_pruning=True)
     stats = result.metrics
     assert result.best.total_cost == oracle == 1
-    assert stats.bound_pruned == 2 and stats.exact_expanded == 1 and stats.dominance_pruned == 0
+    assert stats.bound_pruned == 1 and stats.exact_expanded == 1 and stats.dominance_pruned == 0
+    assert stats.terminal_discarded == 1
     assert stats.raw_prefix_descendants_pruned == raw_prefix_count(2) == 4
     assert raw_prefix_count(3) == 15
     assert stats.candidates_explored == 3 and exhaustive_attempts == 5
+
+
+def test_scoring_distinguishes_a_wrong_paradox_from_correct_total_count():
+    actual = [ConstraintViolation("exclusive_state", ("b", "a"), "matching evidence"),
+              ConstraintViolation("exclusive_state", ("a", "c"), "wrong events")]
+    expected = [("exclusive_state", ("a", "b"), ()), ("causal_prerequisite", ("c", "d"), (("c", "d"),))]
+    assert score_violations(actual, expected) == {"correctly_detected_paradoxes": 1,
+                                                "false_positive_paradoxes": 1, "missed_paradoxes": 1,
+                                                "detected_paradoxes": 2}
 
 
 def test_smoke_benchmark_exports_reconcilable_raw_rows_and_figures(tmp_path):
@@ -75,8 +86,11 @@ def test_smoke_benchmark_exports_reconcilable_raw_rows_and_figures(tmp_path):
     assert (raw.peak_python_bytes > 0).all()
     exact = raw[(raw.scenario == "repair_tradeoff") & (raw.algorithm == "branch_and_bound")]
     assert (exact.cost_exact == exact.oracle_cost_exact).all() and exact.optimality_proven.all()
-    limited = raw[raw.scenario.isin(["candidate_limit", "time_limit"])]
+    limited = raw[raw.scenario.isin(["candidate_limit", "time_limit", "alternative_limit"])]
     assert set(limited.status) == {"limit_reached"} and not limited.optimality_proven.any()
+    grandfather = raw[(raw.scenario == "grandfather-detection") & (raw.algorithm == "detector")]
+    assert len(grandfather) == 3 and (grandfather.correctly_detected_paradoxes == 2).all()
+    assert (grandfather.false_positive_paradoxes == 0).all() and (grandfather.missed_paradoxes == 0).all()
     assert (raw[raw.scenario == "protected"].cost.isna()).all()
     metadata = json.loads((tmp_path / "environment.json").read_text(encoding="utf-8"))
     assert metadata["source_sha"] == sha and metadata["repetitions"] == 3

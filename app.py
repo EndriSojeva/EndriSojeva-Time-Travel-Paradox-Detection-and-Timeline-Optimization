@@ -1,6 +1,7 @@
 """Streamlit shell for the academic timeline analysis project."""
 
 import json
+from hashlib import sha256
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -9,7 +10,7 @@ import streamlit as st
 
 from timetravel.detection import detect_paradoxes
 from timetravel.repair import RepairStatus, SearchLimits, repair_timeline
-from timetravel.scenarios import load_scenario
+from timetravel.scenarios import load_scenario, parse_scenario
 from timetravel.visualization import draw_timeline
 
 
@@ -33,20 +34,22 @@ def show_repair(scenario, filename):
 
     with st.form("repair_options"):
         method = st.selectbox("Algorithm", ["Branch and Bound", "Greedy"])
-        protected = st.multiselect("Protected events", list(graph))
-        first, second, third = st.columns(3)
-        candidates = first.number_input("Max candidates", min_value=0, max_value=50_000, value=5_000)
+        protected = st.multiselect("Protected events", list(graph), default=scenario.data.get("protected_events", []))
+        first, second, third, fourth = st.columns(4)
+        candidates = first.number_input("Max edit attempts", min_value=0, max_value=50_000, value=5_000)
         seconds = second.number_input("Max search seconds", min_value=0.0, max_value=60.0, value=5.0)
         alternatives = third.number_input("Max alternatives returned", min_value=1, max_value=10, value=3)
+        explored = fourth.number_input("Max alternatives explored", min_value=0, max_value=50_000, value=5_000)
         submitted = st.form_submit_button("Find repairs")
-    result_key = f"repair-result:{filename}"
     if submitted:
-        st.session_state[result_key] = repair_timeline(
+        result = repair_timeline(
             graph, scenario.constraints, protected_events=protected,
             method="greedy" if method == "Greedy" else "branch_and_bound",
-            limits=SearchLimits(candidates, seconds, alternatives),
+            limits=SearchLimits(candidates, seconds, alternatives, explored),
         )
-    result = st.session_state.get(result_key)
+        st.session_state["repair-result"] = (filename, result)
+    stored_file, stored_result = st.session_state.get("repair-result", (None, None))
+    result = stored_result if stored_file == filename else None
     if result is None:
         show_graph(graph, report)
         return
@@ -61,10 +64,11 @@ def show_repair(scenario, filename):
     }
     st.info(labels[result.status])
     metrics = result.metrics
-    columns = st.columns(3)
-    columns[0].metric("Candidates explored", metrics.candidates_explored)
-    columns[1].metric("States expanded", metrics.expanded)
-    columns[2].metric("Pruned", metrics.pruned)
+    columns = st.columns(4)
+    columns[0].metric("Edit attempts", metrics.candidates_explored)
+    columns[1].metric("Alternatives explored", metrics.alternatives_explored)
+    columns[2].metric("States expanded", metrics.expanded)
+    columns[3].metric("Pruned", metrics.pruned)
     if result.best is None:
         show_graph(graph, report)
         return
@@ -108,6 +112,8 @@ def show_benchmarks(section):
                      hide_index=True)
         columns = ["scenario", "algorithm", "cost_median", "proven_trials", "candidates_explored_median",
                    "runtime_ms", "peak_python_kib", "statuses"]
+        if "alternatives_explored_median" in data:
+            columns.insert(5, "alternatives_explored_median")
         st.dataframe(data[data["suite"] == "repair"][columns], hide_index=True)
         st.image(str(reference / "figures" / "repair_costs.png"))
         st.caption("A missing cost indicates that no feasible result was returned. A capped search does not prove optimality.")
@@ -115,6 +121,8 @@ def show_benchmarks(section):
         st.image(str(reference / "figures" / "detection_scaling.png"))
         st.image(str(reference / "figures" / "repair_search.png"))
         columns = ["scenario", "algorithm", "events", "relations", "correct_trials", "runtime_ms", "peak_python_kib"]
+        columns.extend(name for name in ("correctly_detected_paradoxes_median", "false_positive_paradoxes_median",
+                                         "missed_paradoxes_median") if name in data)
         st.dataframe(data[data["suite"] == "detection"][columns], hide_index=True)
         st.caption("Memory shows peak Python allocations tracked by tracemalloc, in KiB. It is not process RAM.")
 
@@ -123,6 +131,7 @@ st.set_page_config(page_title="Time Travel Lab", page_icon="⏳", layout="wide")
 st.sidebar.title("Time Travel Lab")
 section = st.sidebar.radio("Workspace", ["Dashboard", "Graph Builder", "Paradox Detection",
                                         "Timeline Repair", "Algorithm Comparison", "Performance Analysis"])
+upload = st.sidebar.file_uploader("Custom timeline (JSON)", type=["json"])
 st.title(section)
 st.caption("Endri Sojeva · Time Travel Paradox Detection and Timeline Optimization")
 if section == "Dashboard":
@@ -130,8 +139,18 @@ if section == "Dashboard":
     st.markdown("Explore directed causal graphs in **Graph Builder**. A causal cycle alone does not establish a logical paradox.")
 elif section in ("Graph Builder", "Paradox Detection", "Timeline Repair"):
     examples = Path(__file__).parent / "data" / "examples"
-    selected = st.selectbox("Illustrative scenario", sorted(p.name for p in examples.glob("*.json")))
-    scenario = load_scenario(examples / selected)
+    try:
+        if upload is None:
+            selected = st.selectbox("Illustrative scenario", sorted(p.name for p in examples.glob("*.json")))
+            scenario = load_scenario(examples / selected)
+        else:
+            content = upload.getvalue()
+            selected = "upload:" + sha256(content).hexdigest()
+            scenario = parse_scenario(content)
+            st.caption(f"Uploaded timeline: {upload.name}")
+    except (ValueError, OSError, RecursionError) as error:
+        st.error(f"Cannot load timeline: {error}")
+        st.stop()
     graph = scenario.graph
     st.write(scenario.description)
     st.caption(f"{graph.number_of_nodes()} events · {graph.number_of_edges()} causal relations")

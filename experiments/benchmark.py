@@ -103,34 +103,56 @@ def _detection_cases(profile):
     yield "random-backward", "random", ScenarioSpec(100, 0.04, 73, conflicts=3, random_back_edges=12)
 
 
-def _detection_rows(profile, repetitions):
+def score_violations(violations, expected):
+    """Compare identities with multiplicity, ignoring presentation order and prose."""
+    observed = Counter((v.rule, tuple(sorted(v.event_ids)), tuple(sorted(v.relations))) for v in violations)
+    truth = Counter(expected)
+    return {"correctly_detected_paradoxes": (observed & truth).total(),
+            "false_positive_paradoxes": (observed - truth).total(),
+            "missed_paradoxes": (truth - observed).total(),
+            "detected_paradoxes": observed.total()}
+
+
+def _detection_workloads(profile, examples):
     for name, family, spec in _detection_cases(profile):
         scenario = generate_scenario(spec)
-        graph = scenario.graph
+        truth = [("exclusive_state", tuple(sorted((f"e{i}", f"e{i+1}"))), ())
+                 for i in range(0, 2 * spec.conflicts, 2)]
+        yield name, family, scenario.graph, None, spec.seed, spec.edge_probability, asdict(spec), scenario.expected_cycles, truth
+    scenario = load_scenario(examples / "grandfather_paradox.json")
+    yield "grandfather-detection", "fixture", scenario.graph, scenario.constraints, None, None, {"fixture": "grandfather_paradox"}, 1, [
+        ("causal_prerequisite", ("e0", "e1"), (("e0", "e1"),)),
+        ("event_precondition", ("e0", "e2"), ()),
+    ]
+
+
+def _detection_rows(profile, repetitions, examples):
+    for name, family, graph, rules, seed, probability, parameters, expected_cycles, truth in _detection_workloads(profile, examples):
         reference = {frozenset(group) for group in nx.strongly_connected_components(graph)}
         cyclic_count = sum(len(group) > 1 or any(graph.has_edge(node, node) for node in group) for group in reference)
-        expected_cycles = scenario.expected_cycles
         if expected_cycles is not None and expected_cycles != cyclic_count:
             raise AssertionError(f"Generated truth disagrees with NetworkX: {name}")
         functions = {"dfs": lambda: find_cycle(graph), "tarjan": lambda: strongly_connected_components(graph),
-                     "detector": lambda: detect_paradoxes(graph)}
+                     "detector": lambda: detect_paradoxes(graph, rules)}
         for method, trial, result, replay, elapsed, peak in _samples(functions, repetitions):
+            scores = {}
             if method == "dfs":
                 correct = (result is not None) == bool(cyclic_count) and (result is None or (
                     result[0] == result[-1] and all(graph.has_edge(a, b) for a, b in zip(result, result[1:]))))
             elif method == "tarjan":
                 correct = {frozenset(group) for group in result} == reference
             else:
+                scores = score_violations(result.violations, truth)
                 correct = (len(result.cyclic_components) == cyclic_count
-                           and len(result.violations) == scenario.expected_violations
-                           and result.consistent == (scenario.expected_violations == 0))
-            if not correct or result != replay:
-                raise AssertionError(f"Detection disagrees with expected result: {name}/{method}")
+                           and not (scores["false_positive_paradoxes"] or scores["missed_paradoxes"])
+                           and result.consistent == (not truth))
+            if result != replay:
+                raise AssertionError(f"Detection result changed between replays: {name}/{method}")
             yield {"suite": "detection", "scenario": name, "family": family, "algorithm": method,
-                   **_graph_fields(graph), "seed": spec.seed, "edge_probability": spec.edge_probability,
-                   "scenario_parameters": json.dumps(asdict(spec)), "trial": trial, "runtime_seconds": elapsed,
+                   **_graph_fields(graph), "seed": seed, "edge_probability": probability,
+                   "scenario_parameters": json.dumps(parameters), "trial": trial, "runtime_seconds": elapsed,
                    "peak_python_bytes": peak, "cyclic_components": cyclic_count,
-                   "contradictions": scenario.expected_violations, "truth_match": correct,
+                   "contradictions": len(truth), "truth_match": correct, **scores,
                    "truth_source": "declared+networkx" if expected_cycles is not None else "networkx+declared_states"}
 
 
@@ -142,6 +164,7 @@ def _repair_cases(profile, examples):
         ("consistent_loop", "consistent_loop", (), standard),
         ("protected", "contradictory_timeline", ("report_a", "report_b"), standard),
         ("candidate_limit", "repair_tradeoff", (), SearchLimits(4, 8, 1)),
+        ("alternative_limit", "contradictory_timeline", (), SearchLimits(4_000, 8, 2, 1)),
         ("time_limit", "repair_tradeoff", (), SearchLimits(4_000, 0, 1)),
     ):
         scenario = load_scenario(examples / f"{fixture}.json")
@@ -187,8 +210,10 @@ def _repair_rows(profile, repetitions, examples):
                    "memory_replay_candidates": replay.metrics.candidates_explored, "catalog_entries": len(edits),
                    "protected_events": json.dumps(protected), "max_candidates": limits.max_candidates,
                    "max_seconds": limits.max_seconds, "max_alternatives": limits.max_alternatives,
+                   "max_explored_alternatives": limits.max_explored_alternatives,
                    "greedy_preview_enabled": method == "branch_and_bound",
                    "candidates_explored": stats.candidates_explored, "expanded": stats.expanded,
+                   "alternatives_explored": stats.alternatives_explored, "terminal_discarded": stats.terminal_discarded,
                    "pruned": stats.pruned, "invalid": stats.invalid, "greedy_candidates": stats.greedy_candidates,
                    "exact_expanded": stats.exact_expanded, "bound_pruned": stats.bound_pruned,
                    "dominance_pruned": stats.dominance_pruned,
@@ -202,7 +227,9 @@ def _repair_rows(profile, repetitions, examples):
 def summarize(frame):
     keys = ["suite", "scenario", "family", "algorithm"]
     numeric = ("runtime_seconds", "peak_python_bytes", "cost", "expanded", "candidates_explored", "pruned",
-               "exact_prefix_discard_share_pct", "raw_prefix_space_pruned_pct", "oracle_attempts")
+               "exact_prefix_discard_share_pct", "raw_prefix_space_pruned_pct", "oracle_attempts",
+               "alternatives_explored", "terminal_discarded", "correctly_detected_paradoxes",
+               "false_positive_paradoxes", "missed_paradoxes", "detected_paradoxes")
     fields = ("events", "relations", "edge_density", "edge_probability", "contradictions", "cyclic_components",
               "truth_source", "catalog_entries", "max_candidates", "max_seconds", "oracle_cost_exact")
     rows = []
@@ -275,7 +302,7 @@ def run_benchmark(output, *, profile="full", repetitions=3, source_sha=None, exa
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     examples = Path(examples) if examples is not None else Path(__file__).resolve().parents[1] / "data" / "examples"
-    rows = [*_detection_rows(profile, repetitions), *_repair_rows(profile, repetitions, examples)]
+    rows = [*_detection_rows(profile, repetitions, examples), *_repair_rows(profile, repetitions, examples)]
     frame = pd.DataFrame(rows)
     summary = summarize(frame)
     frame.insert(0, "source_sha", source_sha)

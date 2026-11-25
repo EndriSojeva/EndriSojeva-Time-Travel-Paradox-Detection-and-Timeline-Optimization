@@ -71,10 +71,13 @@ def branch_and_bound(context: SearchContext, original: SearchState, use_greedy_b
             candidate = context.transition(state, index)
             if candidate is None:
                 continue
-            if beyond_bound(candidate):
+            if candidate.report.consistent:
+                if beyond_bound(candidate):
+                    context.metrics.terminal_discarded += 1
+                else:
+                    offer(candidate)
+            elif beyond_bound(candidate):
                 cut(candidate, "bound")
-            elif candidate.report.consistent:
-                offer(candidate)
             elif candidate.remaining:
                 key = memo_key(candidate)
                 if key in best_rank and best_rank[key] <= candidate.rank:

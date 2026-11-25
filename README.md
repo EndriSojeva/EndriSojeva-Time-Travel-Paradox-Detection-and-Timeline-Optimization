@@ -16,17 +16,27 @@ See [methodology](docs/methodology.md) and the
 
 ## Local setup on Windows
 
-From the project root with Python 3.11 or later available in PowerShell:
+From the project root with Python 3.13 x64 available in PowerShell. The
+constraints file records the versions used for the Windows submission check:
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e '.[dev]'
+.\.venv\Scripts\python.exe -m pip install -c constraints-win-py313.txt -e '.[dev]'
 .\.venv\Scripts\python.exe -m pytest
 .\.venv\Scripts\python.exe -m streamlit run app.py
 ```
 
 Open the local address shown by Streamlit. In VS Code, select the `.venv`
 interpreter and install the recommended Python, Pylance and Jupyter extensions.
+Other Python versions supported by `pyproject.toml` can use the same install
+command without the Windows constraints file.
+
+Use **Custom timeline (JSON)** in the sidebar to load a scenario across Graph
+Builder, Paradox Detection and Timeline Repair. Start from a file under
+`data/examples/`. `events` and `relations` must be arrays, and optional
+`event_count` must match the number of event records. Use an array of IDs for
+`required_events`, for example `["e0"]`. Timeline Repair exposes separate budgets
+for edit attempts, distinct alternatives explored and alternatives returned.
 
 ## Notebooks and Kaggle
 

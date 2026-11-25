@@ -171,8 +171,12 @@ preview attempts. `expanded` counts inconsistent states entered for expansion.
 do not improve or revisit a state. `invalid` records rejected operations separately.
 `greedy_candidates` reports the preview or heuristic portion of candidate attempts.
 The search-time limit is cooperative between edits. A single copy or consistency
-check may finish after the deadline. The candidate budget limits exploration;
-the alternative limit separately caps the number of returned plans.
+check may finish after the deadline. The edit-attempt budget counts attempts,
+including rejected edits. The explored-alternative budget counts each new
+timeline admitted for consistency evaluation, excluding the original and
+built-in no-ops. The same timeline counts once across Greedy and exact search
+for built-in rules. Extension rules can depend on history, so distinct edit
+paths count separately for them. The return limit caps only the retained plans.
 
 Notebook 03 demonstrates the trade-off fixture (Greedy cost 6, exact cost 5),
 an already consistent cycle (cost 0), an infeasible protected case and a
@@ -184,7 +188,10 @@ The full profile tests DAGs with 10, 100, 500 and 2,000 events. Each size uses
 forward-edge probabilities 0.005 and 0.025 with seeds 42 and 73. The runner stores
 realized directed edge density separately. Additional families plant disjoint
 named travel loops and same-time conflicts or sample random backward edges.
-Declared counts and NetworkX's SCC partition serve as checks. For random backward
+Planted violations are matched by rule, involved event IDs and directed relation
+evidence. The grandfather fixture adds both causal and logical ground truth.
+The CSV distinguishes matching, false positive and missed violations. NetworkX's
+SCC partition serves as a separate structural check. For random backward
 edges, the structural answer comes from NetworkX instead of a planted count.
 The repair fixtures include the grandfather paradox, a consistent loop, competing
 repair costs, protected infeasibility and both time and candidate limits. The
@@ -216,7 +223,8 @@ as specified by the model. This can prove costs for these individual instances.
 - A **candidate** is an attempted edit, including invalid and Greedy preview
   attempts. An **expansion** enters an inconsistent prefix's edit loop. An
   exact **bound cut** rejects a prefix whose cumulative cost exceeds the retained
-  threshold. A **dominance cut** rejects an equivalent state with the same
+  threshold. Consistent terminal options discarded by cost are counted
+  separately in `terminal_discarded`. A **dominance cut** rejects an equivalent state with the same
   remaining edits and a no-better prefix rank. The `pruned` counter also includes
   no-op and heuristic discards. Invalid edits have their own counter.
 - **Exact prefix discard share** is `(bound cuts + dominance cuts) / (bound cuts
@@ -234,20 +242,11 @@ as specified by the model. This can prove costs for these individual instances.
 
 ### Reference run and interpretation
 
-The checked-in [reference run](../results/reference/environment.json) contains
-237 trials, with 171/171 structural or detection checks agreeing with their
-references. On the 2,000-event DAGs at forward-edge probability 0.025, the median
-graph had about 49,986 edges across the two seeds. Pooling six trials per method,
-DFS took 5.70 ms and allocated 163 KiB at peak. Tarjan took 6.05 ms and allocated
-275 KiB. The full detector took 112.47 ms and allocated 275 KiB. These are
-observations on the recorded Windows environment and are not complexity proofs.
-
-On the trade-off fixture, Greedy returned cost 6 in 2.59 ms with 12 candidate
-attempts. Branch-and-Bound proved cost 5 in 8.32 ms with 40 attempts. The oracle
-agreed after 109 attempts. The exact discard share was 72.41% and the measured
-raw-prefix share was 69.54%, each with its own denominator. In the fixed-size
-repair sweep, exact search proved an optimum with four conflicts after 161
-attempts. At five conflicts it used all 1,000 attempts and returned a valid
-cost-27 incumbent without a proof. These are small synthetic scenarios and
-should not be generalized to every timeline. The raw trials, dispersion and
-figures support comparisons within each measured environment.
+The [reference run](../results/reference/environment.json) records the source
+and environment. Use the [summary CSV](../results/reference/summary.csv) for
+measured performance and the [raw CSV](../results/reference/raw.csv) for
+individual trials. In the trade-off fixture, Greedy returns cost 6 and exact
+search proves cost 5, which the exhaustive oracle confirms. Status and limit
+fields distinguish proven optima from feasible results found before interruption.
+The recorded Windows timings and allocation measurements describe these specific
+workloads and do not establish asymptotic behavior.
