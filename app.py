@@ -11,18 +11,45 @@ import streamlit as st
 from timetravel.detection import detect_paradoxes
 from timetravel.repair import RepairStatus, SearchLimits, repair_timeline
 from timetravel.scenarios import load_scenario, parse_scenario
-from timetravel.visualization import draw_timeline
+from timetravel.visualization import conflict_subgraph, draw_timeline, layout_timeline
 
 
-def show_graph(graph, report=None):
+def show_graph(graph, report=None, *, layout):
     problems = {event for item in report.violations for event in item.event_ids} if report else set()
     cycle_edges = {relation for cycle in report.cycles for relation in cycle.relations} if report else set()
-    figure = draw_timeline(graph, problem_nodes=problems, cycle_edges=cycle_edges)
-    st.pyplot(figure)
+    figure = draw_timeline(graph, problem_nodes=problems, cycle_edges=cycle_edges, layout=layout)
+    st.pyplot(figure, bbox_inches=None)
     plt.close(figure)
 
 
-def show_repair(scenario, filename):
+def graph_scope(graph, report, *others):
+    states = (graph, *others)
+    if not report.violations:
+        return states
+    problems = {event for item in report.violations for event in item.event_ids}
+    evidence = {edge for item in report.violations for edge in item.relations}
+    focused = tuple(conflict_subgraph(state, problems, evidence) for state in states)
+    if not any(focused):
+        return states
+    scope = st.radio("Graph scope", ["Full graph", "Conflicts only"], horizontal=True,
+                     index=int(len(graph) > 24 or graph.number_of_edges() > 100))
+    if scope == "Conflicts only":
+        st.caption("Shows events named in the original conflicts and the relations between them.")
+        return focused
+    return states
+
+
+def show_event_details(graph):
+    if not graph:
+        return
+    with st.expander(f"Event details ({len(graph)})"):
+        st.dataframe([{"ID": node, "Event": data["label"], "Time": str(data["time"]),
+                       "Location": data.get("location"), "Status": data.get("status")}
+                      for node, data in sorted(graph.nodes(data=True), key=lambda item: (item[1]["time"], item[0]))],
+                     hide_index=True)
+
+
+def show_repair(scenario, filename, chronological):
     graph = scenario.graph
     report = detect_paradoxes(graph, scenario.constraints)
     st.subheader("Original timeline")
@@ -50,27 +77,28 @@ def show_repair(scenario, filename):
         st.session_state["repair-result"] = (filename, result)
     stored_file, stored_result = st.session_state.get("repair-result", (None, None))
     result = stored_result if stored_file == filename else None
-    if result is None:
-        show_graph(graph, report)
-        return
-
     labels = {
         RepairStatus.ALREADY_CONSISTENT: "Already consistent at zero cost",
         RepairStatus.HEURISTIC: "Valid Greedy repair. Global optimality is unproven.",
         RepairStatus.OPTIMAL: "Minimum repair cost proven for the current edit catalog",
         RepairStatus.NO_IMPROVEMENT: "Greedy found no valid repair along its descent",
         RepairStatus.NO_SOLUTION: "No valid repair exists in the current edit catalog",
-        RepairStatus.LIMIT_REACHED: f"Search stopped at the {result.limit_reason} limit. Optimality is unproven.",
     }
-    st.info(labels[result.status])
-    metrics = result.metrics
-    columns = st.columns(4)
-    columns[0].metric("Edit attempts", metrics.candidates_explored)
-    columns[1].metric("Alternatives explored", metrics.alternatives_explored)
-    columns[2].metric("States expanded", metrics.expanded)
-    columns[3].metric("Pruned", metrics.pruned)
-    if result.best is None:
-        show_graph(graph, report)
+    if result is not None:
+        if result.status == RepairStatus.LIMIT_REACHED:
+            st.info(f"Search stopped at the {result.limit_reason} limit. Optimality is unproven.")
+        else:
+            st.info(labels[result.status])
+        metrics = result.metrics
+        columns = st.columns(4)
+        columns[0].metric("Edit attempts", metrics.candidates_explored)
+        columns[1].metric("Alternatives explored", metrics.alternatives_explored)
+        columns[2].metric("States expanded", metrics.expanded)
+        columns[3].metric("Pruned", metrics.pruned)
+    if result is None or result.best is None:
+        shown, = graph_scope(graph, report)
+        show_graph(shown, report, layout=layout_timeline(shown, chronological=chronological))
+        show_event_details(shown)
         return
 
     choices = {alt.id: alt for alt in result.alternatives}
@@ -85,13 +113,17 @@ def show_repair(scenario, filename):
                    "Target": getattr(edit.before or edit.after, "id", None)
                    or f"{edit.before.source} → {edit.before.target}"}
                   for edit in alternative.edits])
+    before, after = graph_scope(graph, report, alternative.graph)
+    shared_layout = layout_timeline(before, after, chronological=chronological)
     left, right = st.columns(2)
     with left:
         st.markdown("**Original**")
-        show_graph(graph, report)
+        show_graph(before, report, layout=shared_layout)
+        show_event_details(before)
     with right:
         st.markdown("**Repaired · consistent**")
-        show_graph(alternative.graph, alternative.report)
+        show_graph(after, alternative.report, layout=shared_layout)
+        show_event_details(after)
 
 
 def show_benchmarks(section):
@@ -154,15 +186,19 @@ elif section in ("Graph Builder", "Paradox Detection", "Timeline Repair"):
     graph = scenario.graph
     st.write(scenario.description)
     st.caption(f"{graph.number_of_nodes()} events · {graph.number_of_edges()} causal relations")
+    style = st.radio("Graph layout", ["Chronological", "Causal structure"], horizontal=True)
+    chronological = style == "Chronological"
     if section == "Timeline Repair":
-        show_repair(scenario, selected)
+        show_repair(scenario, selected, chronological)
     elif section == "Graph Builder":
-        show_graph(graph)
+        show_graph(graph, layout=layout_timeline(graph, chronological=chronological))
+        show_event_details(graph)
         st.json(scenario.data, expanded=False)
     else:
         report = detect_paradoxes(graph, scenario.constraints)
-        show_graph(graph, report)
-        st.caption("Red nodes mark conflicts. Purple edges mark cycle witnesses.")
+        shown, = graph_scope(graph, report)
+        show_graph(shown, report, layout=layout_timeline(shown, chronological=chronological))
+        show_event_details(shown)
         if report.consistent:
             st.success("Consistent under the selected rules")
         else:

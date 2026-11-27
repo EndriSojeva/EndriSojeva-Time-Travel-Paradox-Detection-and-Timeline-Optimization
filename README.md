@@ -38,6 +38,13 @@ Builder, Paradox Detection and Timeline Repair. Start from a file under
 `required_events`, for example `["e0"]`. Timeline Repair exposes separate budgets
 for edit attempts, distinct alternatives explored and alternatives returned.
 
+The default graph lays out distinct timestamps from left to right with equal
+spacing, and stacks events that share a timestamp. Switch to **Causal structure**
+to group by graph connectivity or **Conflicts only** to show implicated events.
+Dashed arrows indicate time travel, thick edges mark a cycle witness, and red
+outlines identify conflict events. Original and repaired graphs share a layout
+so unchanged events keep their positions when you compare them.
+
 ## Notebooks and Kaggle
 
 Use the project's Python environment for notebooks under `notebooks/`. Notebook
