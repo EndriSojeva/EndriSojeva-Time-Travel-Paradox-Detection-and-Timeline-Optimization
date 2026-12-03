@@ -29,6 +29,10 @@ from timetravel.scenarios import load_scenario
 from .generate_scenarios import ScenarioSpec, generate_scenario
 from .process_memory import measure_peak
 
+ALGORITHM_LABELS = {"dfs": "DFS", "tarjan": "Tarjan", "detector": "Detector",
+                    "greedy": "Greedy", "branch_and_bound": "Branch-and-Bound"}
+ALGORITHM_COLORS = dict(zip(ALGORITHM_LABELS, ("#196096", "#956021", "#704298", "#956021", "#196096"), strict=True))
+
 
 def _samples(functions, repetitions, process_memory):
     """Alternate algorithm order, and measure allocations on an untimed replay."""
@@ -230,7 +234,8 @@ def _repair_rows(profile, repetitions, examples, process_memory):
 
 def summarize(frame):
     keys = ["suite", "scenario", "family", "algorithm"]
-    numeric = ("runtime_seconds", "peak_python_bytes", "peak_resident_bytes", "cost", "expanded", "candidates_explored", "pruned",
+    numeric = ("runtime_seconds", "peak_python_bytes", "peak_resident_bytes", "cost", "expanded",
+               "candidates_explored", "pruned", "exact_expanded", "bound_pruned", "dominance_pruned",
                "exact_prefix_discard_share_pct", "raw_prefix_space_pruned_pct", "oracle_attempts",
                "alternatives_explored", "terminal_discarded", "correctly_detected_paradoxes",
                "false_positive_paradoxes", "missed_paradoxes", "detected_paradoxes")
@@ -252,42 +257,69 @@ def summarize(frame):
 
 
 def _save(fig, path):
-    fig.savefig(path, dpi=150, bbox_inches="tight")
+    fig.savefig(path, dpi=180, bbox_inches="tight", facecolor="white")
     plt.close(fig)
 
 
 def write_figures(frame, summary, output):
     detection = frame[frame["family"] == "dag"]
-    fig, axes = plt.subplots(1, 2, figsize=(11, 4), layout="constrained")
-    for ax, field, scale, label in zip(axes, ("runtime_seconds", "peak_python_bytes"), (1_000, 1 / 1024),
-                                        ("Median runtime (ms)", "Median peak Python allocations (KiB)"), strict=True):
+    panels = [("runtime_seconds", 1_000, "Runtime (ms)"),
+              ("peak_python_bytes", 1 / 1024, "Traced Python peak (KiB)")]
+    if detection["peak_resident_bytes"].notna().any():
+        panels.append(("peak_resident_bytes", 1 / 1024**2, "Process resident peak (MiB)"))
+    fig, axes = plt.subplots(1, len(panels), figsize=(4.6 * len(panels), 4), layout="constrained")
+    dense_probability = detection["edge_probability"].max()
+    for ax, (field, scale, label) in zip(axes, panels, strict=True):
         for (method, density), group in detection.groupby(["algorithm", "edge_probability"]):
             stats = group.groupby("events")[field].quantile([0.25, 0.5, 0.75]).unstack() * scale
-            ax.plot(stats.index, stats[0.5], "o-", label=f"{method}, p={density:g}")
-            ax.fill_between(stats.index, stats[0.25], stats[0.75], alpha=0.10)
-        ax.set(xlabel="Events", ylabel=label, xscale="log", yscale="log")
-    axes[0].legend(fontsize=7)
+            color = ALGORITHM_COLORS[method]
+            style = "o-" if density == dense_probability else "s--"
+            ax.plot(stats.index, stats[0.5], style, color=color, label=f"{ALGORITHM_LABELS[method]} · p={density:g}")
+            ax.fill_between(stats.index, stats[0.25], stats[0.75], color=color, alpha=0.12)
+        ax.set(xlabel="Events", ylabel=label, xscale="log",
+               yscale="linear" if field == "peak_resident_bytes" else "log")
+        event_counts = sorted(detection["events"].unique())
+        ax.set_xticks(event_counts, [f"{count:,}" for count in event_counts])
+        ax.grid(axis="y", alpha=0.22)
+    axes[0].legend(fontsize=7, loc="best", ncols=2)
     fig.suptitle("Acyclic graphs · median and interquartile range")
     _save(fig, output / "detection_scaling.png")
 
     chosen = summary[summary["scenario"].isin(["repair_tradeoff", "grandfather", "consistent_loop"])]
     cost = chosen.pivot(index="scenario", columns="algorithm", values="cost_median")
     fig, ax = plt.subplots(figsize=(7, 3.7), layout="constrained")
-    cost.rename(columns={"branch_and_bound": "Branch-and-Bound", "greedy": "Greedy"}).plot.bar(ax=ax, rot=0)
+    cost = cost.rename(index={"repair_tradeoff": "Cost trade-off", "grandfather": "Grandfather paradox",
+                              "consistent_loop": "Consistent loop"}, columns=ALGORITHM_LABELS)
+    cost.plot.bar(ax=ax, rot=0, color=[ALGORITHM_COLORS["branch_and_bound"], ALGORITHM_COLORS["greedy"]])
+    for bars in ax.containers:
+        ax.bar_label(bars, fmt="%g", padding=3)
+    ax.margins(y=0.18)
+    ax.grid(axis="y", alpha=0.22)
     ax.set(xlabel="Scenario", ylabel="Median feasible cost (units)", title="Repair costs on reference fixtures")
     _save(fig, output / "repair_costs.png")
 
     sweep = summary[summary["family"] == "conflict-sweep"].sort_values("contradictions")
-    fig, axes = plt.subplots(1, 2, figsize=(10, 3.7), layout="constrained")
+    fig, axes = plt.subplots(1, 3, figsize=(13.8, 3.7), layout="constrained")
     for name, group in sweep.groupby("algorithm"):
-        axes[0].plot(group["contradictions"], group["candidates_explored_median"], "o-", label=name)
+        axes[0].plot(group["contradictions"], group["candidates_explored_median"], "o-",
+                     color=ALGORITHM_COLORS[name], label=ALGORITHM_LABELS[name])
     exact = sweep[sweep["algorithm"] == "branch_and_bound"]
-    axes[1].plot(exact["contradictions"], exact["exact_prefix_discard_share_pct_median"], "o-", label="Exact decisions")
-    axes[1].plot(exact["contradictions"], exact["raw_prefix_space_pruned_pct_median"], "s--", label="Raw prefixes (small catalogs)")
+    axes[1].plot(exact["contradictions"], exact["exact_expanded_median"], "o-", color="#196096", label="Expanded")
+    cuts = (frame[frame["algorithm"] == "branch_and_bound"]
+            .assign(exact_cuts=lambda frame: frame["bound_pruned"] + frame["dominance_pruned"])
+            .groupby("scenario")["exact_cuts"].median())
+    axes[1].plot(exact["contradictions"], exact["scenario"].map(cuts), "s--", color="#956021", label="Pruned")
+    axes[2].plot(exact["contradictions"], exact["exact_prefix_discard_share_pct_median"], "o-",
+                 color="#196096", label="Exact decisions")
+    axes[2].plot(exact["contradictions"], exact["raw_prefix_space_pruned_pct_median"], "s--",
+                 color="#956021", label="Raw prefixes (small catalogs)")
     axes[0].set(ylabel="Median candidate attempts", xlabel="Initial contradictions", yscale="log")
-    axes[1].set(ylabel="Pruning share (%)", xlabel="Initial contradictions", ylim=(0, 100))
+    axes[1].set(ylabel="Median exact-search state count", xlabel="Initial contradictions", yscale="symlog")
+    axes[2].set(ylabel="Pruning share (%)", xlabel="Initial contradictions", ylim=(0, 100))
     for ax in axes:
-        ax.legend(fontsize=8)
+        ax.set_xticks(sorted(sweep["contradictions"].unique()))
+        ax.grid(axis="y", alpha=0.22)
+        ax.legend(fontsize=8, loc="best")
     fig.suptitle("Repair demand as the number of conflicts increases")
     _save(fig, output / "repair_search.png")
 

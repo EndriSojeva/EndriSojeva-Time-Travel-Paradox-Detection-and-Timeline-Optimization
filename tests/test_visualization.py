@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -47,3 +48,25 @@ def test_streamlit_focus_filters_the_graph_and_details_then_restores_full_view()
     assert app.get("image")
     next(widget for widget in app.radio if widget.label == "Graph scope").set_value("Full graph").run()
     assert not app.exception and "intervention" in set(app.dataframe[0].value["ID"])
+
+
+def test_large_upload_is_paged_and_small_repair_displays_trace():
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=45).run()
+    graph = {"description": "Large test timeline",
+             "events": [{"id": f"e{i}", "label": f"Event {i}", "time": i} for i in range(75)],
+             "relations": [{"source": f"e{i}", "target": f"e{i + 1}"} for i in range(74)]}
+    app.sidebar.radio[0].set_value("Graph Builder")
+    app.file_uploader[0].set_value(("large.json", json.dumps(graph).encode(), "application/json")).run()
+    assert not app.exception and len(app.dataframe[0].value) == 24
+    app.number_input[0].set_value(4).run()
+    assert list(app.dataframe[0].value["ID"]) == ["e72", "e73", "e74"]
+
+    app.file_uploader[0].set_value(None)
+    app.sidebar.radio[0].set_value("Timeline Repair").run()
+    app.selectbox[0].set_value("repair_tradeoff.json").run()
+    app.checkbox[0].set_value(True)
+    app.button[0].click().run()
+    assert not app.exception
+    trace = next(table.value for table in app.dataframe if "Lower bound" in table.value.columns)
+    assert trace["Edit"].iloc[0] == "Original timeline"
+    assert len(trace) <= 30

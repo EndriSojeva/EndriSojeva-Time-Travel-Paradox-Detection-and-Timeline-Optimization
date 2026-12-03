@@ -90,20 +90,24 @@ def _format_axes(axis, layout):
     axis.set_xlabel("Time · evenly spaced timestamps", color="#42526a", labelpad=8)
 
 
-def draw_timeline(graph: nx.DiGraph, *, problem_nodes=(), cycle_edges=(), layout=None):
+def draw_timeline(graph: nx.DiGraph, *, problem_nodes=(), cycle_edges=(), layout=None,
+                  protected_nodes=(), changed_nodes=(), removed_nodes=()):
     """Render the graph with distinct encodings for travel, cycles, and conflicts."""
     layout = layout if layout is not None else layout_timeline(graph)
     positions = layout.for_graph(graph)
     problems = set(problem_nodes) & graph.nodes
+    protected = set(protected_nodes) & graph.nodes
+    changed = set(changed_nodes) & graph.nodes
+    removed = set(removed_nodes) & graph.nodes
     loops = set(cycle_edges)
     height = min(7.0, max(3.5, (layout.ylim[1] - layout.ylim[0]) * 0.52 + 2.4))
     figure, axis = plt.subplots(figsize=(9, height), facecolor="white")
-    figure.subplots_adjust(left=0.06, right=0.94, top=0.79, bottom=0.19)
+    figure.subplots_adjust(left=0.06, right=0.94, top=0.73, bottom=0.19)
     axis.set_facecolor("#f8fafc")
 
     edge_groups = _edge_groups(graph, loops, positions, layout.chronological)
     event_count = len({node for node, _ in layout.positions})
-    dense = event_count > 24 or layout.ylim[1] - layout.ylim[0] > 11
+    dense = event_count > 16 or layout.ylim[1] - layout.ylim[0] > 11
     marker_size = 330 if not dense else 100
     legend = []
     for (travel, witness, radius), edges in edge_groups.items():
@@ -119,13 +123,22 @@ def draw_timeline(graph: nx.DiGraph, *, problem_nodes=(), cycle_edges=(), layout
         legend.append(Line2D([], [], color="#556680", linewidth=2.6, label="Cycle witness (thick)"))
 
     if graph:
-        nodes = list(graph)
-        nx.draw_networkx_nodes(graph, positions, ax=axis, nodelist=nodes, node_size=marker_size,
-                               node_color=["#fff0eb" if node in problems else "#dbeafe" for node in nodes],
-                               edgecolors=["#bd382f" if node in problems else "#316499" for node in nodes],
-                               linewidths=[2.5 if node in problems else 1.3 for node in nodes])
+        node_groups = defaultdict(list)
+        for node in graph:
+            shape = "s" if node in protected else "X" if node in removed else "D" if node in changed else "o"
+            node_groups[shape].append(node)
+        fills = {"s": "#e8e0fa", "X": "#ede9e3", "D": "#d0f4e5", "o": "#dbeafe"}
+        for shape, nodes in node_groups.items():
+            nx.draw_networkx_nodes(graph, positions, ax=axis, nodelist=nodes, node_size=marker_size,
+                                   node_shape=shape, node_color=[fills[shape]] * len(nodes),
+                                   edgecolors=["#bd382f" if node in problems else "#316499" for node in nodes],
+                                   linewidths=[2.5 if node in problems else 1.3 for node in nodes])
+        for shape, label in (("o", "Event"), ("s", "Protected"), ("D", "Edited"), ("X", "Removed by repair")):
+            if shape in node_groups:
+                legend.append(Line2D([], [], linestyle="none", marker=shape, markerfacecolor=fills[shape],
+                                     markeredgecolor="#316499", label=label))
         for node, data in graph.nodes(data=True):
-            if dense and (node not in problems or len(problems) > 24):
+            if dense and (node not in problems or len(problems) > 12):
                 continue
             label = " ".join(str(data.get("label", node)).split())
             short = "\n".join(wrap(label, width=18, max_lines=2, placeholder="…"))
@@ -141,6 +154,55 @@ def draw_timeline(graph: nx.DiGraph, *, problem_nodes=(), cycle_edges=(), layout
                              markeredgecolor="#bd382f", markeredgewidth=2, label="Conflict event"))
     if legend:
         axis.legend(handles=legend, loc="lower left", bbox_to_anchor=(0, 1.015),
-                    ncol=2, frameon=False, fontsize=9, borderaxespad=0)
+                    ncol=3, frameon=False, fontsize=8, borderaxespad=0)
     _format_axes(axis, layout)
+    return figure
+
+
+def draw_search_tree(trace):
+    """Draw the recorded exact-search prefix, indexed in the adjacent details table."""
+    children = defaultdict(list)
+    for node in trace.nodes:
+        if node.path:
+            children[node.path[:-1]].append(node.path)
+    positions = {}
+    next_leaf = 0
+
+    def place(path):
+        nonlocal next_leaf
+        descendants = children[path]
+        if descendants:
+            slots = [place(child) for child in descendants]
+            x = (slots[0] + slots[-1]) / 2
+        else:
+            x = next_leaf
+            next_leaf += 1
+        positions[path] = x, -len(path)
+        return x
+
+    place(())
+    depth = max(map(len, positions))
+    figure, axis = plt.subplots(figsize=(min(14, max(5, 0.55 * next_leaf)), min(12, 2.8 + depth * 0.65)),
+                               layout="constrained")
+    styles = {"queued": ("#bcc9dc", "o"), "explored": ("#2463a8", "o"),
+              "pruned": ("#a86111", "X"), "invalid": ("#892d44", "X"),
+              "dead end": ("#64748b", "X"), "solution": ("#16735d", "D"),
+              "best": ("#126b3b", "*"), "limit": ("#8d38ad", "s")}
+    labels = {}
+    for index, node in enumerate(trace.nodes, 1):
+        x, y = positions[node.path]
+        if node.path:
+            parent_x, parent_y = positions[node.path[:-1]]
+            axis.plot((parent_x, x), (parent_y, y), color="#9aaabd", linewidth=1, zorder=1)
+        status = "best" if node.path == trace.best_path and node.status == "solution" else node.status
+        color, marker = styles[status]
+        label = "Best solution" if status == "best" else status.capitalize()
+        labels[label] = Line2D([], [], linestyle="none", marker=marker, color=color, label=label)
+        axis.scatter(x, y, c=color, marker=marker, s=180 if status == "best" else 100, zorder=2)
+        axis.annotate(str(index), (x, y), xytext=(0, -9), textcoords="offset points",
+                      ha="center", va="top", fontsize=8, color="#152744", zorder=3)
+    axis.set(xlim=(-0.7, next_leaf - 0.3), ylim=(-depth - 0.5, 0.55), title="Branch-and-Bound search trace")
+    axis.axis("off")
+    axis.legend(handles=list(labels.values()), loc="upper center", bbox_to_anchor=(0.5, 0),
+                ncols=min(4, len(labels)), frameon=False, fontsize=8)
     return figure

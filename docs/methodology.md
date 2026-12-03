@@ -178,6 +178,23 @@ built-in no-ops. The same timeline counts once across Greedy and exact search
 for built-in rules. Extension rules can depend on history, so distinct edit
 paths count separately for them. The return limit caps only the retained plans.
 
+### Reading the search tree
+
+The tree shows decisions recorded by Branch-and-Bound, starting at the original
+timeline. Each edge applies one catalog edit. The accumulated nonnegative cost
+is the node's lower bound. The upper bound is the worst retained feasible cost
+after the decision, when the requested number of alternatives is available.
+An empty upper bound indicates fewer feasible alternatives than requested. A valid Greedy
+preview can seed that bound and is reported separately. Each node is numbered
+and linked to its edit, status, bounds and reason in the details table.
+
+Pruned prefixes retain the recorded reason. Queued nodes can remain in the
+trace after a resource limit. A highlighted best solution was retained from a
+recorded exact-search prefix. If the best result came from the Greedy preview
+or after the trace filled, the app reports that fact in the caption. The 30-node
+display cap and the overall search limit are independent. Full-search counters
+and the result status remain authoritative for the proof.
+
 Notebook 03 demonstrates the trade-off fixture (Greedy cost 6, exact cost 5),
 an already consistent cycle (cost 0), an infeasible protected case and a
 candidate-limited run. The numeric results describe the supplied fixtures.
@@ -201,11 +218,18 @@ also increase catalog size, so the effects cannot be separated by this sweep.
 
 Both methods in each pair see the same graph, rules, limits and candidate catalog.
 DFS seeks one witness and Tarjan returns a partition. Their timings compare work
-on the same input, while their outputs have different purposes. All methods run
-three timed trials per configuration with alternating algorithm order. Each row
+on the same input, while their outputs have different purposes. The reference run
+uses five timed trials per configuration with alternating algorithm order. Each row
 pairs `perf_counter` timing with a separate `tracemalloc` replay. The traced peak
 covers Python allocations made during the call. Existing graph memory, untracked
-native allocations and process RAM are outside that measurement. The replay's
+native allocations and process resident memory are outside that measurement.
+With `--process-memory`, a fresh worker deserializes the input and replays the
+same workload without tracing. `peak_resident_bytes` records its high-water mark
+from Windows PeakWorkingSetSize or Linux `/proc/self/status` VmHWM, converted to
+bytes. It includes interpreter startup, imports, input and resident allocations.
+Its value is specific to the worker, and it cannot be interpreted as incremental
+algorithm memory. Unsupported platforms or unavailable counters leave the value
+blank. The replay's
 status and candidate count are recorded because tracing may change a time-limited
 outcome. The time-limit sentinel uses zero seconds to check the limit path
 reliably. A real run at a positive deadline depends on machine and workload.

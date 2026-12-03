@@ -64,6 +64,9 @@ memo rank and account for it in rank comparisons.
   bound allows keys to be charged under both a live state and an index.
   Memo and deduplication tables retain keys and ranks even after their graph
   copies are released. There is no persistent report cache.
+  Optional diagnostics add *O(T(D + A_label))* space for *T* recorded
+  decisions and maximum edit label length *A_label*. The trace stores paths,
+  text and bounds, with a cap of 100 records and no graph copies.
 - **Output and limits**. Returning results copies up to *K* graphs for
   independent use. At most one candidate is built per attempted edit.
   The attempt cap therefore bounds *F*, *U* and *N* by the number of
