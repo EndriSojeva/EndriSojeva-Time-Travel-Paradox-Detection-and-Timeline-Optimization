@@ -1,4 +1,5 @@
 import csv
+from functools import partial
 import json
 from pathlib import Path
 from subprocess import run
@@ -11,6 +12,7 @@ from nbclient import NotebookClient
 
 from experiments.benchmark import exhaustive_oracle, raw_prefix_count, run_benchmark, score_violations
 from experiments.generate_scenarios import ScenarioSpec, generate_scenario
+from experiments.process_memory import measure_peak
 from timetravel.detection import detect_paradoxes
 from timetravel.constraints import ConstraintViolation
 from timetravel.graph import build_graph
@@ -19,6 +21,15 @@ from timetravel.repair import SearchLimits, default_edits, repair_timeline
 from timetravel.scenarios import load_scenario
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.mark.skipif(not sys.platform.startswith(("linux", "win32")), reason="Resident peak API unavailable")
+def test_isolated_resident_peak_responds_to_touched_memory():
+    baseline = measure_peak(partial(bytes, 1))
+    # Nonzero bytes ensure the pages are touched rather than just reserved.
+    allocated = measure_peak(partial(bytes.__mul__, b"x", 48 * 1024 * 1024))
+    assert baseline is not None and allocated is not None
+    assert allocated - baseline > 32 * 1024 * 1024
 
 def test_seeded_generation_is_deterministic_and_matches_declared_counts():
     spec = ScenarioSpec(30, 0.3, 42, conflicts=3, trips=7, protected=4)

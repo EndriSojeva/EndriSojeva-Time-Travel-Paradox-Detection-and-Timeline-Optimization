@@ -10,6 +10,7 @@ import tracemalloc
 from collections import Counter
 from dataclasses import asdict
 from fractions import Fraction
+from functools import partial
 from importlib.metadata import version
 from math import perm
 from pathlib import Path
@@ -26,9 +27,10 @@ from timetravel.repair import EditKind, RepairEdit, SearchLimits, default_edits,
 from timetravel.scenarios import load_scenario
 
 from .generate_scenarios import ScenarioSpec, generate_scenario
+from .process_memory import measure_peak
 
 
-def _samples(functions, repetitions):
+def _samples(functions, repetitions, process_memory):
     """Alternate algorithm order, and measure allocations on an untimed replay."""
     for repetition in range(1, repetitions + 1):
         names = list(functions)
@@ -45,7 +47,8 @@ def _samples(functions, repetitions):
                 _, peak = tracemalloc.get_traced_memory()
             finally:
                 tracemalloc.stop()
-            yield name, repetition, result, replay, elapsed, peak
+            resident = measure_peak(call) if process_memory else None
+            yield name, repetition, result, replay, elapsed, peak, resident
 
 
 def raw_prefix_count(size):
@@ -126,15 +129,15 @@ def _detection_workloads(profile, examples):
     ]
 
 
-def _detection_rows(profile, repetitions, examples):
+def _detection_rows(profile, repetitions, examples, process_memory):
     for name, family, graph, rules, seed, probability, parameters, expected_cycles, truth in _detection_workloads(profile, examples):
         reference = {frozenset(group) for group in nx.strongly_connected_components(graph)}
         cyclic_count = sum(len(group) > 1 or any(graph.has_edge(node, node) for node in group) for group in reference)
         if expected_cycles is not None and expected_cycles != cyclic_count:
             raise AssertionError(f"Generated truth disagrees with NetworkX: {name}")
-        functions = {"dfs": lambda: find_cycle(graph), "tarjan": lambda: strongly_connected_components(graph),
-                     "detector": lambda: detect_paradoxes(graph, rules)}
-        for method, trial, result, replay, elapsed, peak in _samples(functions, repetitions):
+        functions = {"dfs": partial(find_cycle, graph), "tarjan": partial(strongly_connected_components, graph),
+                     "detector": partial(detect_paradoxes, graph, rules)}
+        for method, trial, result, replay, elapsed, peak, resident in _samples(functions, repetitions, process_memory):
             scores = {}
             if method == "dfs":
                 correct = (result is not None) == bool(cyclic_count) and (result is None or (
@@ -151,7 +154,7 @@ def _detection_rows(profile, repetitions, examples):
             yield {"suite": "detection", "scenario": name, "family": family, "algorithm": method,
                    **_graph_fields(graph), "seed": seed, "edge_probability": probability,
                    "scenario_parameters": json.dumps(parameters), "trial": trial, "runtime_seconds": elapsed,
-                   "peak_python_bytes": peak, "cyclic_components": cyclic_count,
+                   "peak_python_bytes": peak, "peak_resident_bytes": resident, "cyclic_components": cyclic_count,
                    "contradictions": len(truth), "truth_match": correct, **scores,
                    "truth_source": "declared+networkx" if expected_cycles is not None else "networkx+declared_states"}
 
@@ -179,17 +182,17 @@ def _repair_cases(profile, examples):
             SearchLimits(1000, 8, 1), asdict(spec)
 
 
-def _repair_rows(profile, repetitions, examples):
+def _repair_rows(profile, repetitions, examples, process_memory):
     for name, family, graph, rules, edits, protected, limits, parameters in _repair_cases(profile, examples):
         initial = detect_paradoxes(graph, rules)
         has_oracle = len(edits) <= 6
         oracle, oracle_attempts = exhaustive_oracle(graph, rules, edits, protected) if has_oracle else (None, None)
         tiny = len(edits) <= 8
-        functions = {method: (lambda method=method: repair_timeline(
+        functions = {method: partial(repair_timeline,
             graph, rules, edits=edits, protected_events=protected, method=method,
             limits=limits, track_prefix_pruning=tiny and method == "branch_and_bound",
-        )) for method in ("greedy", "branch_and_bound")}
-        for method, trial, result, replay, elapsed, peak in _samples(functions, repetitions):
+        ) for method in ("greedy", "branch_and_bound")}
+        for method, trial, result, replay, elapsed, peak, resident in _samples(functions, repetitions, process_memory):
             valid = result.best is None or detect_paradoxes(result.best.graph, rules).consistent
             cost = result.best.total_cost if result.best else None
             if not valid or (has_oracle and result.optimality_proven and cost != oracle):
@@ -203,6 +206,7 @@ def _repair_rows(profile, repetitions, examples):
             yield {"suite": "repair", "scenario": name, "family": family, "algorithm": method,
                    **_graph_fields(graph), "seed": parameters.get("seed"), "scenario_parameters": json.dumps(parameters),
                    "trial": trial, "runtime_seconds": elapsed, "peak_python_bytes": peak,
+                   "peak_resident_bytes": resident, "repair_valid": valid if result.best else None,
                    "cyclic_components": len(initial.cyclic_components), "contradictions": len(initial.violations),
                    "cost": float(cost) if cost is not None else None, "cost_exact": str(cost) if cost is not None else None,
                    "optimality_proven": result.optimality_proven, "status": result.status.value,
@@ -226,7 +230,7 @@ def _repair_rows(profile, repetitions, examples):
 
 def summarize(frame):
     keys = ["suite", "scenario", "family", "algorithm"]
-    numeric = ("runtime_seconds", "peak_python_bytes", "cost", "expanded", "candidates_explored", "pruned",
+    numeric = ("runtime_seconds", "peak_python_bytes", "peak_resident_bytes", "cost", "expanded", "candidates_explored", "pruned",
                "exact_prefix_discard_share_pct", "raw_prefix_space_pruned_pct", "oracle_attempts",
                "alternatives_explored", "terminal_discarded", "correctly_detected_paradoxes",
                "false_positive_paradoxes", "missed_paradoxes", "detected_paradoxes")
@@ -288,7 +292,7 @@ def write_figures(frame, summary, output):
     _save(fig, output / "repair_search.png")
 
 
-def run_benchmark(output, *, profile="full", repetitions=3, source_sha=None, examples=None):
+def run_benchmark(output, *, profile="full", repetitions=3, source_sha=None, examples=None, process_memory=False):
     if profile not in ("full", "comparison", "smoke") or type(repetitions) is not int or repetitions < 1:
         raise ValueError("Invalid benchmark profile or repetition count")
     if tracemalloc.is_tracing():
@@ -302,7 +306,8 @@ def run_benchmark(output, *, profile="full", repetitions=3, source_sha=None, exa
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     examples = Path(examples) if examples is not None else Path(__file__).resolve().parents[1] / "data" / "examples"
-    rows = [*_detection_rows(profile, repetitions, examples), *_repair_rows(profile, repetitions, examples)]
+    rows = [*_detection_rows(profile, repetitions, examples, process_memory),
+            *_repair_rows(profile, repetitions, examples, process_memory)]
     frame = pd.DataFrame(rows)
     summary = summarize(frame)
     frame.insert(0, "source_sha", source_sha)
@@ -313,6 +318,7 @@ def run_benchmark(output, *, profile="full", repetitions=3, source_sha=None, exa
     summary.to_csv(output / "summary.csv", index=False)
     (output / "environment.json").write_text(json.dumps({
         "source_sha": source_sha, "source_dirty": source_dirty, "profile": profile, "repetitions": repetitions,
+        "process_memory": "isolated worker lifetime peak" if process_memory else "disabled",
         "python": platform.python_version(), "system": platform.platform(), "machine": platform.machine(),
         "logical_cpus": os.cpu_count(), "environment": "kaggle" if Path("/kaggle/working").is_dir() else "local",
         "libraries": {name: version(name) for name in ("networkx", "numpy", "pandas", "matplotlib")},
@@ -326,8 +332,10 @@ def main():
     parser.add_argument("--output", type=Path, default=Path("results/latest"))
     parser.add_argument("--profile", choices=("full", "comparison", "smoke"), default="full")
     parser.add_argument("--repetitions", type=int, default=3)
+    parser.add_argument("--process-memory", action="store_true", help="Measure resident peak in isolated workers")
     args = parser.parse_args()
-    frame, summary = run_benchmark(args.output, profile=args.profile, repetitions=args.repetitions)
+    frame, summary = run_benchmark(args.output, profile=args.profile, repetitions=args.repetitions,
+                                   process_memory=args.process_memory)
     print(f"Saved {len(frame)} trials and {len(summary)} summaries to {args.output}")
 
 if __name__ == "__main__":
