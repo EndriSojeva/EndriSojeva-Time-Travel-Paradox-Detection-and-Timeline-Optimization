@@ -46,6 +46,7 @@ def test_streamlit_focus_filters_the_graph_and_details_then_restores_full_view()
     scope.set_value("Conflicts only").run()
     assert not app.exception and set(app.dataframe[0].value["ID"]) == {"e0", "e1", "e2"}
     assert app.get("image")
+    assert not app.warning
     next(widget for widget in app.radio if widget.label == "Graph scope").set_value("Full graph").run()
     assert not app.exception and "intervention" in set(app.dataframe[0].value["ID"])
 
@@ -67,6 +68,8 @@ def test_large_upload_is_paged_and_small_repair_displays_trace():
     app.checkbox[0].set_value(True)
     app.button[0].click().run()
     assert not app.exception
+    assert len(app.get("image")) == 3
+    assert not app.warning
     trace = next(table.value for table in app.dataframe if "Lower bound" in table.value.columns)
     assert trace["Edit"].iloc[0] == "Original timeline"
     assert len(trace) <= 30

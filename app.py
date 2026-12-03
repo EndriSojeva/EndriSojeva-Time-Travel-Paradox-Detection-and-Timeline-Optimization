@@ -2,6 +2,7 @@
 
 import json
 from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -15,13 +16,21 @@ from timetravel.scenarios import load_scenario, parse_scenario
 from timetravel.visualization import conflict_subgraph, draw_search_tree, draw_timeline, layout_timeline
 
 
+def show_figure(figure):
+    try:
+        with BytesIO() as image:
+            figure.savefig(image, format="png", dpi=200)
+            st.image(image.getvalue())
+    finally:
+        plt.close(figure)
+
+
 def show_graph(graph, report=None, *, layout, protected=(), changed=(), removed=()):
     problems = {event for item in report.violations for event in item.event_ids} if report else set()
     cycle_edges = {relation for cycle in report.cycles for relation in cycle.relations} if report else set()
     figure = draw_timeline(graph, problem_nodes=problems, cycle_edges=cycle_edges, layout=layout,
                            protected_nodes=protected, changed_nodes=changed, removed_nodes=removed)
-    st.pyplot(figure, bbox_inches=None)
-    plt.close(figure)
+    show_figure(figure)
 
 
 def graph_scope(graph, report, *others, changed=()):
@@ -156,9 +165,7 @@ def show_repair(scenario, filename, chronological):
 def show_search_trace(result):
     trace = result.trace
     with st.expander("Branch-and-Bound search tree"):
-        figure = draw_search_tree(trace)
-        st.pyplot(figure, bbox_inches=None)
-        plt.close(figure)
+        show_figure(draw_search_tree(trace))
         if trace.truncated:
             st.caption("The tree shows the first 30 recorded decisions. The counters describe the full search.")
         if trace.greedy_upper_bound is not None:
