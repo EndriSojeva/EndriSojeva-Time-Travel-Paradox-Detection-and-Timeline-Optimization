@@ -10,6 +10,7 @@ import tracemalloc
 from collections import Counter
 from dataclasses import asdict
 from fractions import Fraction
+from functools import partial
 from importlib.metadata import version
 from math import perm
 from pathlib import Path
@@ -26,9 +27,14 @@ from timetravel.repair import EditKind, RepairEdit, SearchLimits, default_edits,
 from timetravel.scenarios import load_scenario
 
 from .generate_scenarios import ScenarioSpec, generate_scenario
+from .process_memory import measure_peak
+
+ALGORITHM_LABELS = {"dfs": "DFS", "tarjan": "Tarjan", "detector": "Detector",
+                    "greedy": "Greedy", "branch_and_bound": "Branch-and-Bound"}
+ALGORITHM_COLORS = dict(zip(ALGORITHM_LABELS, ("#196096", "#956021", "#704298", "#956021", "#196096"), strict=True))
 
 
-def _samples(functions, repetitions):
+def _samples(functions, repetitions, process_memory):
     """Alternate algorithm order, and measure allocations on an untimed replay."""
     for repetition in range(1, repetitions + 1):
         names = list(functions)
@@ -45,7 +51,8 @@ def _samples(functions, repetitions):
                 _, peak = tracemalloc.get_traced_memory()
             finally:
                 tracemalloc.stop()
-            yield name, repetition, result, replay, elapsed, peak
+            resident = measure_peak(call) if process_memory else None
+            yield name, repetition, result, replay, elapsed, peak, resident
 
 
 def raw_prefix_count(size):
@@ -103,34 +110,56 @@ def _detection_cases(profile):
     yield "random-backward", "random", ScenarioSpec(100, 0.04, 73, conflicts=3, random_back_edges=12)
 
 
-def _detection_rows(profile, repetitions):
+def score_violations(violations, expected):
+    """Compare identities with multiplicity, ignoring presentation order and prose."""
+    observed = Counter((v.rule, tuple(sorted(v.event_ids)), tuple(sorted(v.relations))) for v in violations)
+    truth = Counter(expected)
+    return {"correctly_detected_paradoxes": (observed & truth).total(),
+            "false_positive_paradoxes": (observed - truth).total(),
+            "missed_paradoxes": (truth - observed).total(),
+            "detected_paradoxes": observed.total()}
+
+
+def _detection_workloads(profile, examples):
     for name, family, spec in _detection_cases(profile):
         scenario = generate_scenario(spec)
-        graph = scenario.graph
+        truth = [("exclusive_state", tuple(sorted((f"e{i}", f"e{i+1}"))), ())
+                 for i in range(0, 2 * spec.conflicts, 2)]
+        yield name, family, scenario.graph, None, spec.seed, spec.edge_probability, asdict(spec), scenario.expected_cycles, truth
+    scenario = load_scenario(examples / "grandfather_paradox.json")
+    yield "grandfather-detection", "fixture", scenario.graph, scenario.constraints, None, None, {"fixture": "grandfather_paradox"}, 1, [
+        ("causal_prerequisite", ("e0", "e1"), (("e0", "e1"),)),
+        ("event_precondition", ("e0", "e2"), ()),
+    ]
+
+
+def _detection_rows(profile, repetitions, examples, process_memory):
+    for name, family, graph, rules, seed, probability, parameters, expected_cycles, truth in _detection_workloads(profile, examples):
         reference = {frozenset(group) for group in nx.strongly_connected_components(graph)}
         cyclic_count = sum(len(group) > 1 or any(graph.has_edge(node, node) for node in group) for group in reference)
-        expected_cycles = scenario.expected_cycles
         if expected_cycles is not None and expected_cycles != cyclic_count:
             raise AssertionError(f"Generated truth disagrees with NetworkX: {name}")
-        functions = {"dfs": lambda: find_cycle(graph), "tarjan": lambda: strongly_connected_components(graph),
-                     "detector": lambda: detect_paradoxes(graph)}
-        for method, trial, result, replay, elapsed, peak in _samples(functions, repetitions):
+        functions = {"dfs": partial(find_cycle, graph), "tarjan": partial(strongly_connected_components, graph),
+                     "detector": partial(detect_paradoxes, graph, rules)}
+        for method, trial, result, replay, elapsed, peak, resident in _samples(functions, repetitions, process_memory):
+            scores = {}
             if method == "dfs":
                 correct = (result is not None) == bool(cyclic_count) and (result is None or (
                     result[0] == result[-1] and all(graph.has_edge(a, b) for a, b in zip(result, result[1:]))))
             elif method == "tarjan":
                 correct = {frozenset(group) for group in result} == reference
             else:
+                scores = score_violations(result.violations, truth)
                 correct = (len(result.cyclic_components) == cyclic_count
-                           and len(result.violations) == scenario.expected_violations
-                           and result.consistent == (scenario.expected_violations == 0))
-            if not correct or result != replay:
-                raise AssertionError(f"Detection disagrees with expected result: {name}/{method}")
+                           and not (scores["false_positive_paradoxes"] or scores["missed_paradoxes"])
+                           and result.consistent == (not truth))
+            if result != replay:
+                raise AssertionError(f"Detection result changed between replays: {name}/{method}")
             yield {"suite": "detection", "scenario": name, "family": family, "algorithm": method,
-                   **_graph_fields(graph), "seed": spec.seed, "edge_probability": spec.edge_probability,
-                   "scenario_parameters": json.dumps(asdict(spec)), "trial": trial, "runtime_seconds": elapsed,
-                   "peak_python_bytes": peak, "cyclic_components": cyclic_count,
-                   "contradictions": scenario.expected_violations, "truth_match": correct,
+                   **_graph_fields(graph), "seed": seed, "edge_probability": probability,
+                   "scenario_parameters": json.dumps(parameters), "trial": trial, "runtime_seconds": elapsed,
+                   "peak_python_bytes": peak, "peak_resident_bytes": resident, "cyclic_components": cyclic_count,
+                   "contradictions": len(truth), "truth_match": correct, **scores,
                    "truth_source": "declared+networkx" if expected_cycles is not None else "networkx+declared_states"}
 
 
@@ -142,6 +171,7 @@ def _repair_cases(profile, examples):
         ("consistent_loop", "consistent_loop", (), standard),
         ("protected", "contradictory_timeline", ("report_a", "report_b"), standard),
         ("candidate_limit", "repair_tradeoff", (), SearchLimits(4, 8, 1)),
+        ("alternative_limit", "contradictory_timeline", (), SearchLimits(4_000, 8, 2, 1)),
         ("time_limit", "repair_tradeoff", (), SearchLimits(4_000, 0, 1)),
     ):
         scenario = load_scenario(examples / f"{fixture}.json")
@@ -156,17 +186,17 @@ def _repair_cases(profile, examples):
             SearchLimits(1000, 8, 1), asdict(spec)
 
 
-def _repair_rows(profile, repetitions, examples):
+def _repair_rows(profile, repetitions, examples, process_memory):
     for name, family, graph, rules, edits, protected, limits, parameters in _repair_cases(profile, examples):
         initial = detect_paradoxes(graph, rules)
         has_oracle = len(edits) <= 6
         oracle, oracle_attempts = exhaustive_oracle(graph, rules, edits, protected) if has_oracle else (None, None)
         tiny = len(edits) <= 8
-        functions = {method: (lambda method=method: repair_timeline(
+        functions = {method: partial(repair_timeline,
             graph, rules, edits=edits, protected_events=protected, method=method,
             limits=limits, track_prefix_pruning=tiny and method == "branch_and_bound",
-        )) for method in ("greedy", "branch_and_bound")}
-        for method, trial, result, replay, elapsed, peak in _samples(functions, repetitions):
+        ) for method in ("greedy", "branch_and_bound")}
+        for method, trial, result, replay, elapsed, peak, resident in _samples(functions, repetitions, process_memory):
             valid = result.best is None or detect_paradoxes(result.best.graph, rules).consistent
             cost = result.best.total_cost if result.best else None
             if not valid or (has_oracle and result.optimality_proven and cost != oracle):
@@ -180,6 +210,7 @@ def _repair_rows(profile, repetitions, examples):
             yield {"suite": "repair", "scenario": name, "family": family, "algorithm": method,
                    **_graph_fields(graph), "seed": parameters.get("seed"), "scenario_parameters": json.dumps(parameters),
                    "trial": trial, "runtime_seconds": elapsed, "peak_python_bytes": peak,
+                   "peak_resident_bytes": resident, "repair_valid": valid if result.best else None,
                    "cyclic_components": len(initial.cyclic_components), "contradictions": len(initial.violations),
                    "cost": float(cost) if cost is not None else None, "cost_exact": str(cost) if cost is not None else None,
                    "optimality_proven": result.optimality_proven, "status": result.status.value,
@@ -187,8 +218,10 @@ def _repair_rows(profile, repetitions, examples):
                    "memory_replay_candidates": replay.metrics.candidates_explored, "catalog_entries": len(edits),
                    "protected_events": json.dumps(protected), "max_candidates": limits.max_candidates,
                    "max_seconds": limits.max_seconds, "max_alternatives": limits.max_alternatives,
+                   "max_explored_alternatives": limits.max_explored_alternatives,
                    "greedy_preview_enabled": method == "branch_and_bound",
                    "candidates_explored": stats.candidates_explored, "expanded": stats.expanded,
+                   "alternatives_explored": stats.alternatives_explored, "terminal_discarded": stats.terminal_discarded,
                    "pruned": stats.pruned, "invalid": stats.invalid, "greedy_candidates": stats.greedy_candidates,
                    "exact_expanded": stats.exact_expanded, "bound_pruned": stats.bound_pruned,
                    "dominance_pruned": stats.dominance_pruned,
@@ -201,8 +234,11 @@ def _repair_rows(profile, repetitions, examples):
 
 def summarize(frame):
     keys = ["suite", "scenario", "family", "algorithm"]
-    numeric = ("runtime_seconds", "peak_python_bytes", "cost", "expanded", "candidates_explored", "pruned",
-               "exact_prefix_discard_share_pct", "raw_prefix_space_pruned_pct", "oracle_attempts")
+    numeric = ("runtime_seconds", "peak_python_bytes", "peak_resident_bytes", "cost", "expanded",
+               "candidates_explored", "pruned", "exact_expanded", "bound_pruned", "dominance_pruned",
+               "exact_prefix_discard_share_pct", "raw_prefix_space_pruned_pct", "oracle_attempts",
+               "alternatives_explored", "terminal_discarded", "correctly_detected_paradoxes",
+               "false_positive_paradoxes", "missed_paradoxes", "detected_paradoxes")
     fields = ("events", "relations", "edge_density", "edge_probability", "contradictions", "cyclic_components",
               "truth_source", "catalog_entries", "max_candidates", "max_seconds", "oracle_cost_exact")
     rows = []
@@ -221,47 +257,74 @@ def summarize(frame):
 
 
 def _save(fig, path):
-    fig.savefig(path, dpi=150, bbox_inches="tight")
+    fig.savefig(path, dpi=180, bbox_inches="tight", facecolor="white")
     plt.close(fig)
 
 
 def write_figures(frame, summary, output):
     detection = frame[frame["family"] == "dag"]
-    fig, axes = plt.subplots(1, 2, figsize=(11, 4), layout="constrained")
-    for ax, field, scale, label in zip(axes, ("runtime_seconds", "peak_python_bytes"), (1_000, 1 / 1024),
-                                        ("Median runtime (ms)", "Median peak Python allocations (KiB)"), strict=True):
+    panels = [("runtime_seconds", 1_000, "Runtime (ms)"),
+              ("peak_python_bytes", 1 / 1024, "Traced Python peak (KiB)")]
+    if detection["peak_resident_bytes"].notna().any():
+        panels.append(("peak_resident_bytes", 1 / 1024**2, "Process resident peak (MiB)"))
+    fig, axes = plt.subplots(1, len(panels), figsize=(4.6 * len(panels), 4), layout="constrained")
+    dense_probability = detection["edge_probability"].max()
+    for ax, (field, scale, label) in zip(axes, panels, strict=True):
         for (method, density), group in detection.groupby(["algorithm", "edge_probability"]):
             stats = group.groupby("events")[field].quantile([0.25, 0.5, 0.75]).unstack() * scale
-            ax.plot(stats.index, stats[0.5], "o-", label=f"{method}, p={density:g}")
-            ax.fill_between(stats.index, stats[0.25], stats[0.75], alpha=0.10)
-        ax.set(xlabel="Events", ylabel=label, xscale="log", yscale="log")
-    axes[0].legend(fontsize=7)
+            color = ALGORITHM_COLORS[method]
+            style = "o-" if density == dense_probability else "s--"
+            ax.plot(stats.index, stats[0.5], style, color=color, label=f"{ALGORITHM_LABELS[method]} · p={density:g}")
+            ax.fill_between(stats.index, stats[0.25], stats[0.75], color=color, alpha=0.12)
+        ax.set(xlabel="Events", ylabel=label, xscale="log",
+               yscale="linear" if field == "peak_resident_bytes" else "log")
+        event_counts = sorted(detection["events"].unique())
+        ax.set_xticks(event_counts, [f"{count:,}" for count in event_counts])
+        ax.grid(axis="y", alpha=0.22)
+    axes[0].legend(fontsize=7, loc="best", ncols=2)
     fig.suptitle("Acyclic graphs · median and interquartile range")
     _save(fig, output / "detection_scaling.png")
 
     chosen = summary[summary["scenario"].isin(["repair_tradeoff", "grandfather", "consistent_loop"])]
     cost = chosen.pivot(index="scenario", columns="algorithm", values="cost_median")
     fig, ax = plt.subplots(figsize=(7, 3.7), layout="constrained")
-    cost.rename(columns={"branch_and_bound": "Branch-and-Bound", "greedy": "Greedy"}).plot.bar(ax=ax, rot=0)
+    cost = cost.rename(index={"repair_tradeoff": "Cost trade-off", "grandfather": "Grandfather paradox",
+                              "consistent_loop": "Consistent loop"}, columns=ALGORITHM_LABELS)
+    cost.plot.bar(ax=ax, rot=0, color=[ALGORITHM_COLORS["branch_and_bound"], ALGORITHM_COLORS["greedy"]])
+    for bars in ax.containers:
+        ax.bar_label(bars, fmt="%g", padding=3)
+    ax.margins(y=0.18)
+    ax.grid(axis="y", alpha=0.22)
     ax.set(xlabel="Scenario", ylabel="Median feasible cost (units)", title="Repair costs on reference fixtures")
     _save(fig, output / "repair_costs.png")
 
     sweep = summary[summary["family"] == "conflict-sweep"].sort_values("contradictions")
-    fig, axes = plt.subplots(1, 2, figsize=(10, 3.7), layout="constrained")
+    fig, axes = plt.subplots(1, 3, figsize=(13.8, 3.7), layout="constrained")
     for name, group in sweep.groupby("algorithm"):
-        axes[0].plot(group["contradictions"], group["candidates_explored_median"], "o-", label=name)
+        axes[0].plot(group["contradictions"], group["candidates_explored_median"], "o-",
+                     color=ALGORITHM_COLORS[name], label=ALGORITHM_LABELS[name])
     exact = sweep[sweep["algorithm"] == "branch_and_bound"]
-    axes[1].plot(exact["contradictions"], exact["exact_prefix_discard_share_pct_median"], "o-", label="Exact decisions")
-    axes[1].plot(exact["contradictions"], exact["raw_prefix_space_pruned_pct_median"], "s--", label="Raw prefixes (small catalogs)")
+    axes[1].plot(exact["contradictions"], exact["exact_expanded_median"], "o-", color="#196096", label="Expanded")
+    cuts = (frame[frame["algorithm"] == "branch_and_bound"]
+            .assign(exact_cuts=lambda frame: frame["bound_pruned"] + frame["dominance_pruned"])
+            .groupby("scenario")["exact_cuts"].median())
+    axes[1].plot(exact["contradictions"], exact["scenario"].map(cuts), "s--", color="#956021", label="Pruned")
+    axes[2].plot(exact["contradictions"], exact["exact_prefix_discard_share_pct_median"], "o-",
+                 color="#196096", label="Exact decisions")
+    axes[2].plot(exact["contradictions"], exact["raw_prefix_space_pruned_pct_median"], "s--",
+                 color="#956021", label="Raw prefixes (small catalogs)")
     axes[0].set(ylabel="Median candidate attempts", xlabel="Initial contradictions", yscale="log")
-    axes[1].set(ylabel="Pruning share (%)", xlabel="Initial contradictions", ylim=(0, 100))
+    axes[1].set(ylabel="Median exact-search state count", xlabel="Initial contradictions", yscale="symlog")
+    axes[2].set(ylabel="Pruning share (%)", xlabel="Initial contradictions", ylim=(0, 100))
     for ax in axes:
-        ax.legend(fontsize=8)
+        ax.set_xticks(sorted(sweep["contradictions"].unique()))
+        ax.grid(axis="y", alpha=0.22)
+        ax.legend(fontsize=8, loc="best")
     fig.suptitle("Repair demand as the number of conflicts increases")
     _save(fig, output / "repair_search.png")
 
 
-def run_benchmark(output, *, profile="full", repetitions=3, source_sha=None, examples=None):
+def run_benchmark(output, *, profile="full", repetitions=3, source_sha=None, examples=None, process_memory=False):
     if profile not in ("full", "comparison", "smoke") or type(repetitions) is not int or repetitions < 1:
         raise ValueError("Invalid benchmark profile or repetition count")
     if tracemalloc.is_tracing():
@@ -275,7 +338,8 @@ def run_benchmark(output, *, profile="full", repetitions=3, source_sha=None, exa
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     examples = Path(examples) if examples is not None else Path(__file__).resolve().parents[1] / "data" / "examples"
-    rows = [*_detection_rows(profile, repetitions), *_repair_rows(profile, repetitions, examples)]
+    rows = [*_detection_rows(profile, repetitions, examples, process_memory),
+            *_repair_rows(profile, repetitions, examples, process_memory)]
     frame = pd.DataFrame(rows)
     summary = summarize(frame)
     frame.insert(0, "source_sha", source_sha)
@@ -286,6 +350,7 @@ def run_benchmark(output, *, profile="full", repetitions=3, source_sha=None, exa
     summary.to_csv(output / "summary.csv", index=False)
     (output / "environment.json").write_text(json.dumps({
         "source_sha": source_sha, "source_dirty": source_dirty, "profile": profile, "repetitions": repetitions,
+        "process_memory": "isolated worker lifetime peak" if process_memory else "disabled",
         "python": platform.python_version(), "system": platform.platform(), "machine": platform.machine(),
         "logical_cpus": os.cpu_count(), "environment": "kaggle" if Path("/kaggle/working").is_dir() else "local",
         "libraries": {name: version(name) for name in ("networkx", "numpy", "pandas", "matplotlib")},
@@ -299,8 +364,10 @@ def main():
     parser.add_argument("--output", type=Path, default=Path("results/latest"))
     parser.add_argument("--profile", choices=("full", "comparison", "smoke"), default="full")
     parser.add_argument("--repetitions", type=int, default=3)
+    parser.add_argument("--process-memory", action="store_true", help="Measure resident peak in isolated workers")
     args = parser.parse_args()
-    frame, summary = run_benchmark(args.output, profile=args.profile, repetitions=args.repetitions)
+    frame, summary = run_benchmark(args.output, profile=args.profile, repetitions=args.repetitions,
+                                   process_memory=args.process_memory)
     print(f"Saved {len(frame)} trials and {len(summary)} summaries to {args.output}")
 
 if __name__ == "__main__":

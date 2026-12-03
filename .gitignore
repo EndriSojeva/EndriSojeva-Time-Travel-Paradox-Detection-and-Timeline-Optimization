@@ -17,11 +17,16 @@ results/reference/*
 !results/reference/raw.csv
 !results/reference/summary.csv
 !results/reference/environment.json
+!results/reference/comparison.csv
+!results/reference/baseline_raw.csv
+!results/reference/baseline_environment.json
+!results/reference/paired_timing.csv
 !results/reference/figures/
 results/reference/figures/*
 !results/reference/figures/detection_scaling.png
 !results/reference/figures/repair_costs.png
 !results/reference/figures/repair_search.png
+!results/reference/figures/optimization_comparison.png
 !results/figures/
 results/figures/*
 !results/figures/.gitkeep

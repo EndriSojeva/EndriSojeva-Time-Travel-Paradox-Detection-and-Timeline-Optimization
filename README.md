@@ -12,21 +12,45 @@ Greedy with Branch-and-Bound, control search limits and inspect alternatives.
 Global optimum claims are relative to the finite edit catalog. The comparison
 and performance pages display the recorded reference run.
 See [methodology](docs/methodology.md) and the
-[complexity analysis plan](docs/complexity_analysis.md).
+[time and space complexity analysis](docs/complexity_analysis.md).
 
 ## Local setup on Windows
 
-From the project root with Python 3.11 or later available in PowerShell:
+From the project root with Python 3.13 x64 available in PowerShell. The
+constraints file records the versions used for the Windows submission check:
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e '.[dev]'
+.\.venv\Scripts\python.exe -m pip install -c constraints-win-py313.txt -e '.[dev]'
 .\.venv\Scripts\python.exe -m pytest
 .\.venv\Scripts\python.exe -m streamlit run app.py
 ```
 
 Open the local address shown by Streamlit. In VS Code, select the `.venv`
 interpreter and install the recommended Python, Pylance and Jupyter extensions.
+Other Python versions supported by `pyproject.toml` can use the same install
+command without the Windows constraints file.
+
+Use **Custom timeline (JSON)** in the sidebar to load a scenario across Graph
+Builder, Paradox Detection and Timeline Repair. Start from a file under
+`data/examples/`. `events` and `relations` must be arrays, and optional
+`event_count` must match the number of event records. Use an array of IDs for
+`required_events`, for example `["e0"]`. Timeline Repair exposes separate budgets
+for edit attempts, distinct alternatives explored and alternatives returned.
+
+The default graph lays out distinct timestamps from left to right with equal
+spacing, and stacks events that share a timestamp. Switch to **Causal structure**
+to group by graph connectivity or **Conflicts only** to show implicated events.
+Dashed arrows indicate time travel, thick edges mark a cycle witness, and red
+outlines identify conflict events. Original and repaired graphs share a layout
+so unchanged events keep their positions when you compare them. Squares identify
+protected events, diamonds mark the endpoints of edits, and crosses mark removed
+events in the original panel. Large timelines use pages of up to 24 events and
+100 links per panel. Detection and repair still use the entire input.
+
+Enable **Record a search tree** in Timeline Repair for a small Branch-and-Bound
+example. The numbered nodes refer to the decisions in the table below the tree.
+Use the [academic demo guide](docs/demo_guide.md) to walk through the project.
 
 ## Notebooks and Kaggle
 
@@ -34,28 +58,31 @@ Use the project's Python environment for notebooks under `notebooks/`. Notebook
 01 demonstrates timeline operations. Notebook 02 explains DFS and Tarjan and
 compares consistent and inconsistent scenarios. Notebook 03 demonstrates Greedy,
 exact, infeasible and limited repair runs. Notebooks 04 and 05 generate comparison
-and scaling tables and figures. All five Phase 1 notebooks ran successfully
-on Kaggle with a private source dataset from commit `ad8fa96`. Kaggle copies
-load a source snapshot associated with a GitHub commit. Changes pushed to GitHub
-require a new snapshot and notebook run. Record the full commit, dependency
-versions and seeds for comparisons.
+and scaling tables and figures. The [Kaggle notebooks](https://www.kaggle.com/endrisojeva)
+use private snapshots pinned to GitHub commits. The runtime log identifies
+the exact source snapshot. Record the full commit, dependency versions and
+seeds for comparisons.
 
 ## Reproduce the benchmarks
 
 ```powershell
 .\.venv\Scripts\python.exe -m experiments.generate_scenarios --size 40 --conflicts 6 --trips 8 --seed 73 --output results/generated.json
-.\.venv\Scripts\python.exe -m experiments.benchmark --profile full --repetitions 3 --output results/latest
+.\.venv\Scripts\python.exe -m experiments.benchmark --profile full --repetitions 5 --process-memory --output results/latest
 ```
 
 Run from the repository root. Profiles `comparison` and `smoke` use smaller
 workloads. The measured [reference run](results/reference/) supplies raw trials,
 summary statistics, provenance and figures. Unpublished reruns stay ignored by
 Git. See the [methodology](docs/methodology.md#experimental-evaluation) for
-sampling, oracle checks, pruning formulas and memory limits.
+sampling, oracle checks, pruning formulas and memory limits. See the
+[optimization comparison](docs/optimization_results.md) for matched before and
+after runs.
 
 ## Layout
 
-`src/timetravel/` contains the timeline model, operations and detection algorithms.
+`src/timetravel/` contains the timeline model, copy-on-write operations, cycle
+and rule detection, Greedy and exact repair, and visualization. The Streamlit
+app and notebooks consume the same package.
 `data/examples/` contains synthetic inputs. `tests/` covers graph operations,
 consistency rules, structural algorithms, optimization and the benchmark.
 `experiments/` contains the scenario generator and benchmark runner.

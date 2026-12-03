@@ -1,0 +1,18 @@
+{
+  "source_sha": "a25252e38a9c19f27a1479d15e04218a85f9f109",
+  "source_dirty": false,
+  "profile": "full",
+  "repetitions": 5,
+  "process_memory": "isolated worker lifetime peak",
+  "python": "3.13.18",
+  "system": "Windows-11-10.0.26200-SP0",
+  "machine": "AMD64",
+  "logical_cpus": 16,
+  "environment": "local",
+  "libraries": {
+    "networkx": "3.7",
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "matplotlib": "3.11.2"
+  }
+}

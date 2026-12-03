@@ -5,15 +5,17 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import StrEnum
 from fractions import Fraction
+from functools import cached_property
 from time import monotonic
 
 import networkx as nx
 
 from . import operations
 from .constraints import DEFAULT_CONSTRAINTS, EventPreconditions, RequiredEvents, TimelineConstraint
-from .detection import DetectionReport, detect_paradoxes
+from .detection import DetectionReport, _inspect_repair_candidate, detect_paradoxes
 from .graph import get_event
 from .models import CausalRelation, Event, require_number, require_text
+from .search_trace import SearchTrace, TraceRecorder
 
 Edge = tuple[str, str]
 
@@ -113,12 +115,16 @@ class SearchLimits:
     max_candidates: int = 5_000
     max_seconds: float = 5.0
     max_alternatives: int = 3
+    max_explored_alternatives: int | None = None
 
     def __post_init__(self) -> None:
         for value, minimum in ((self.max_candidates, 0), (self.max_alternatives, 1)):
             if type(value) is not int or value < minimum:
                 raise ValueError("Candidate limit must be nonnegative and alternative limit positive")
         require_number(self.max_seconds, "Time limit", nonnegative=True)
+        count = self.max_explored_alternatives
+        if count is not None and (type(count) is not int or count < 0):
+            raise ValueError("Explored alternative limit must be a nonnegative integer or None")
 
 
 class RepairStatus(StrEnum):
@@ -142,6 +148,8 @@ class SearchMetrics:
     bound_pruned: int = 0
     dominance_pruned: int = 0
     raw_prefix_descendants_pruned: int | None = None
+    alternatives_explored: int = 0
+    terminal_discarded: int = 0
 
 
 @dataclass(frozen=True)
@@ -163,6 +171,7 @@ class RepairResult:
     metrics: SearchMetrics
     initial_report: DetectionReport
     limit_reason: str | None
+    trace: SearchTrace | None = None
 
     @property
     def best(self) -> Alternative | None:
@@ -219,8 +228,10 @@ class SearchContext:
     metrics: SearchMetrics = field(default_factory=SearchMetrics)
     started: float = field(default_factory=lambda: monotonic())
     limit_reason: str | None = None
+    explored: set[tuple] = field(default_factory=set)
+    trace: TraceRecorder | None = None
 
-    @property
+    @cached_property
     def state_only(self) -> bool:
         builtins = (*map(type, DEFAULT_CONSTRAINTS), EventPreconditions, RequiredEvents)
         return self.constraints is None or all(type(rule) in builtins for rule in self.constraints)
@@ -232,6 +243,8 @@ class SearchContext:
         return True
 
     def can_attempt(self) -> bool:
+        if self.limit_reason is not None:
+            return False
         if not self.time_available():
             return False
         if self.metrics.candidates_explored >= self.limits.max_candidates:
@@ -250,9 +263,19 @@ class SearchContext:
         if self.state_only and key == state.key:
             self.metrics.pruned += 1
             return None
+        path = (*state.path, index)
+        identity = key if self.state_only else (key, path)
+        if identity not in self.explored:
+            limit = self.limits.max_explored_alternatives
+            if limit is not None and self.metrics.alternatives_explored >= limit:
+                self.limit_reason = "explored alternatives"
+                return None
+            self.explored.add(identity)
+            self.metrics.alternatives_explored += 1
         cost = Fraction(result.cost) if isinstance(result.cost, int) else Fraction(str(result.cost))
-        return SearchState(result.graph, detect_paradoxes(result.graph, self.constraints),
-                           state.remaining ^ (1 << index), key, (*state.path, index),
+        inspect = _inspect_repair_candidate if self.state_only else detect_paradoxes
+        return SearchState(result.graph, inspect(result.graph, self.constraints),
+                           state.remaining ^ (1 << index), key, path,
                            (*state.edits, result.record), state.cost + cost)
 
 
@@ -263,13 +286,17 @@ def _changed(before: dict, after: dict) -> tuple:
 def repair_timeline(graph: nx.DiGraph, constraints: Sequence[TimelineConstraint] | None = None,
                     *, edits: Sequence[RepairEdit] | None = None, protected_events: Sequence[str] = (),
                     method: str = "branch_and_bound", limits: SearchLimits = SearchLimits(),
-                    use_greedy_bound: bool = True, track_prefix_pruning: bool = False) -> RepairResult:
+                    use_greedy_bound: bool = True, track_prefix_pruning: bool = False,
+                    trace_limit: int = 0) -> RepairResult:
     """Search single-use edits and keep up to K distinct, validated timelines."""
     from .algorithms.branch_bound import branch_and_bound
     from .algorithms.greedy import greedy
 
     if method not in ("greedy", "branch_and_bound"):
         raise ValueError(f"Unknown repair method: {method}")
+    if type(trace_limit) is not int or not 0 <= trace_limit <= 100:
+        raise ValueError("Search trace limit must be an integer between 0 and 100")
+    trace = TraceRecorder(trace_limit) if trace_limit and method == "branch_and_bound" else None
     rules = None if constraints is None else tuple(constraints)
     report = detect_paradoxes(graph, rules)
     protected = frozenset(protected_events)
@@ -280,12 +307,15 @@ def repair_timeline(graph: nx.DiGraph, constraints: Sequence[TimelineConstraint]
     catalog = default_edits(graph, protected) if edits is None else tuple(dict.fromkeys(edits))
     if track_prefix_pruning and len(catalog) > 8:
         raise ValueError("Exact raw-prefix accounting is limited to eight catalog entries")
-    context = SearchContext(catalog, rules, protected, limits, track_prefix_pruning)
+    context = SearchContext(catalog, rules, protected, limits, track_prefix_pruning, trace=trace)
     if track_prefix_pruning and method == "branch_and_bound":
         context.metrics.raw_prefix_descendants_pruned = 0
     original = SearchState(graph, report, (1 << len(catalog)) - 1, _timeline_key(graph))
+    context.explored.add(original.key if context.state_only else (original.key, ()))
     if report.consistent:
         states, status = (original,), RepairStatus.ALREADY_CONSISTENT
+        if trace:
+            trace.record((), "Original timeline", "solution", original.cost, original.cost)
     elif method == "greedy":
         best = greedy(context, original)
         states = () if best is None else (best,)
@@ -302,4 +332,5 @@ def repair_timeline(graph: nx.DiGraph, constraints: Sequence[TimelineConstraint]
                     context.metrics)
         for index, state in enumerate(states, 1)
     )
-    return RepairResult(status, alternatives, context.metrics, report, context.limit_reason)
+    search_trace = trace.finish(states[0].path if states else None) if trace else None
+    return RepairResult(status, alternatives, context.metrics, report, context.limit_reason, search_trace)

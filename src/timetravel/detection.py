@@ -49,6 +49,12 @@ def detect_paradoxes(graph: nx.DiGraph,
     Omit constraints for the defaults. An explicit empty sequence requests only
     structural analysis. The input graph is never modified by the built-in rules.
     """
+    _validate(graph)
+    components, cyclic_components, cycles = _structure(graph)
+    return DetectionReport(components, cyclic_components, cycles, _violations(graph, constraints))
+
+
+def _validate(graph: nx.DiGraph) -> None:
     if not isinstance(graph, nx.DiGraph) or graph.is_multigraph():
         raise TypeError("Expected a simple directed graph")
     for node in graph:
@@ -58,6 +64,8 @@ def detect_paradoxes(graph: nx.DiGraph,
     for source, target, data in graph.edges(data=True):
         relation_kind(graph, CausalRelation(source, target, data.get("modification_cost", 1.0), data.get("kind")))
 
+
+def _structure(graph: nx.DiGraph) -> tuple:
     components = strongly_connected_components(graph)
     cyclic_components = tuple(component for component in components
                               if len(component) > 1 or graph.has_edge(component[0], component[0]))
@@ -67,6 +75,18 @@ def detect_paradoxes(graph: nx.DiGraph,
         if path is None:
             raise RuntimeError("A cyclic component did not yield a cycle witness")
         cycles.append(CycleWitness(path))
+    return components, cyclic_components, tuple(cycles)
+
+
+def _violations(graph, constraints) -> tuple[ConstraintViolation, ...]:
     rules = DEFAULT_CONSTRAINTS if constraints is None else constraints
-    violations = tuple(violation for rule in rules for violation in rule.evaluate(graph))
-    return DetectionReport(components, cyclic_components, tuple(cycles), violations)
+    return tuple(violation for rule in rules for violation in rule.evaluate(graph))
+
+
+def _inspect_repair_candidate(graph, constraints) -> DetectionReport:
+    """Only feasible built-in candidates can expose cycle evidence to callers."""
+    _validate(graph)
+    violations = _violations(graph, constraints)
+    if violations:
+        return DetectionReport((), (), (), violations)
+    return DetectionReport(*_structure(graph), violations)
