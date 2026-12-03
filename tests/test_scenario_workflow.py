@@ -1,7 +1,9 @@
 import json
+import sys
 from pathlib import Path
 
 import pytest
+from streamlit.testing.v1 import AppTest
 
 from timetravel.detection import detect_paradoxes
 from timetravel.graph import get_event
@@ -11,9 +13,13 @@ from timetravel.scenarios import load_scenario, parse_scenario
 
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "data" / "examples" / "intervention_repair.json"
+APP = EXAMPLE.parents[2] / "app.py"
 
 
 def test_intervention_changes_existing_history_and_cheapest_repair_withdraws_it():
+    data = json.loads(EXAMPLE.read_bytes())
+    original = parse_scenario(json.dumps({**data, "interventions": []}))
+    assert detect_paradoxes(original.graph, original.constraints).consistent
     scenario = load_scenario(EXAMPLE)
     report = detect_paradoxes(scenario.graph, scenario.constraints)
     assert not report.consistent
@@ -82,3 +88,27 @@ def test_json_catalog_can_price_delay_below_removal():
     assert result.optimality_proven and str(result.best.total_cost) == "1/2"
     assert len(result.best.graph) == 2
     assert result.best.edits[0].cost == result.best.graph.graph["timeline_history"][-1].cost == 0.5
+
+
+def test_uploaded_intervention_reports_evidence_cost_and_run_metrics():
+    app = AppTest.from_file(str(APP), default_timeout=80).run()
+    app.sidebar.radio[0].set_value("Paradox Detection")
+    app.file_uploader[0].set_value(("intervention.json", EXAMPLE.read_bytes(), "application/json")).run()
+    assert not app.exception and "Inconsistent" in app.error[0].value
+    assert any("ancestor → departure" in caption.value for caption in app.caption)
+    assert next(metric.value for metric in app.metric if metric.label == "Detection time").endswith(" ms")
+    assert next(metric.value for metric in app.metric if metric.label == "Detection Python peak").endswith(" KiB")
+
+    app.sidebar.radio[0].set_value("Timeline Repair").run()
+    app.button[0].click().run()
+    assert not app.exception
+    metrics = {metric.label: metric.value for metric in app.metric}
+    assert metrics["Total repair cost"] == "2"
+    assert metrics["Repair time"].endswith(" ms")
+    assert metrics["Repair Python peak"].endswith(" KiB")
+    if sys.platform.startswith(("linux", "win32")):
+        assert metrics["Repair resident peak"].endswith(" MiB")
+    assert metrics["Exact decisions pruned"].endswith("%")
+    assert metrics["Raw prefix space pruned"].endswith("%")
+    assert any("Withdrawn" in list(table.value["Status"]) for table in app.dataframe
+               if "Trip" in table.value.columns)

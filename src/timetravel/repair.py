@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from fractions import Fraction
 from functools import cached_property
+from math import perm
 from time import monotonic
 
 import networkx as nx
@@ -18,6 +19,7 @@ from .models import CausalRelation, Event, require_number, require_text
 from .search_trace import SearchTrace, TraceRecorder
 
 Edge = tuple[str, str]
+RAW_PREFIX_LIMIT = 8
 
 
 class EditKind(StrEnum):
@@ -157,6 +159,19 @@ class SearchMetrics:
     raw_prefix_descendants_pruned: int | None = None
     alternatives_explored: int = 0
     terminal_discarded: int = 0
+    raw_prefix_space: int | None = None
+
+    @property
+    def exact_prefix_discard_share_pct(self) -> float | None:
+        cuts = self.bound_pruned + self.dominance_pruned
+        decisions = cuts + self.exact_expanded
+        return 100 * cuts / decisions if decisions else None
+
+    @property
+    def raw_prefix_space_pruned_pct(self) -> float | None:
+        if not self.raw_prefix_space or self.raw_prefix_descendants_pruned is None:
+            return None
+        return 100 * self.raw_prefix_descendants_pruned / self.raw_prefix_space
 
 
 @dataclass(frozen=True)
@@ -316,10 +331,11 @@ def repair_timeline(graph: nx.DiGraph, constraints: Sequence[TimelineConstraint]
         if event not in graph:
             raise ValueError(f"Unknown protected event: {event}")
     catalog = default_edits(graph, protected) if edits is None else tuple(dict.fromkeys(edits))
-    if track_prefix_pruning and len(catalog) > 8:
+    if track_prefix_pruning and len(catalog) > RAW_PREFIX_LIMIT:
         raise ValueError("Exact raw-prefix accounting is limited to eight catalog entries")
     context = SearchContext(catalog, rules, protected, limits, track_prefix_pruning, trace=trace)
     if track_prefix_pruning and method == "branch_and_bound":
+        context.metrics.raw_prefix_space = sum(perm(len(catalog), depth) for depth in range(1, len(catalog) + 1))
         context.metrics.raw_prefix_descendants_pruned = 0
     original = SearchState(graph, report, (1 << len(catalog)) - 1, _timeline_key(graph))
     context.explored.add(original.key if context.state_only else (original.key, ()))

@@ -1,9 +1,12 @@
 """Streamlit shell for the academic timeline analysis project."""
 
 import json
+from functools import partial
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
+from subprocess import SubprocessError
+from time import perf_counter
 
 import matplotlib.pyplot as plt
 import networkx as nx
@@ -11,8 +14,10 @@ import pandas as pd
 import streamlit as st
 
 from timetravel.detection import detect_paradoxes
-from timetravel.repair import RepairStatus, SearchLimits, repair_timeline
-from timetravel.scenarios import load_scenario, parse_scenario
+from timetravel.measurement import WorkloadMetrics, measure_workload
+from timetravel.operations import TravelStatus
+from timetravel.repair import RAW_PREFIX_LIMIT, RepairStatus, SearchLimits, default_edits, repair_timeline
+from timetravel.scenarios import parse_scenario
 from timetravel.visualization import conflict_subgraph, draw_search_tree, draw_timeline, layout_timeline
 
 
@@ -78,18 +83,100 @@ def show_event_details(graph):
                      hide_index=True)
 
 
+def measure_run(call, *, timeout):
+    try:
+        return measure_workload(call, timeout=timeout)
+    except (OSError, SubprocessError):
+        start = perf_counter()
+        result = call()
+        return result, WorkloadMetrics(perf_counter() - start, None, None)
+
+
+def show_run_metrics(label, metrics):
+    first, second, third = st.columns(3)
+    first.metric(f"{label} time", f"{metrics.elapsed_seconds * 1_000:.2f} ms")
+    python_peak = "N/A" if metrics.peak_python_bytes is None else f"{metrics.peak_python_bytes / 1024:.2f} KiB"
+    resident = "N/A" if metrics.peak_resident_bytes is None else f"{metrics.peak_resident_bytes / 1024**2:.2f} MiB"
+    second.metric(f"{label} Python peak", python_peak,
+                  help="Peak Python allocations in a separate traced replay under the same limits.")
+    third.metric(f"{label} resident peak", resident,
+                 help="Lifetime resident peak of the isolated process, including startup and input.")
+
+
+def scenario_detection(scenario, scenario_key):
+    cached_key, cached_result = st.session_state.get("measured-detection", (None, None))
+    if cached_key != scenario_key:
+        cached_result = measure_run(partial(detect_paradoxes, scenario.graph, scenario.constraints), timeout=60)
+        st.session_state["measured-detection"] = (scenario_key, cached_result)
+    return cached_result
+
+
+def show_violation(graph, item):
+    st.markdown(f"**{item.kind.value.title()} · `{item.rule}`**")
+    st.write(item.explanation)
+    st.caption("Events: " + ", ".join(
+        f"{event} ({graph.nodes[event]['label']})" if event in graph else f"{event} (missing)"
+        for event in item.event_ids))
+    if item.relations:
+        st.caption("Relations: " + ", ".join(f"{source} → {target}" for source, target in item.relations))
+    if item.prerequisite:
+        required, dependent = item.prerequisite
+        st.caption(f"Declared prerequisite: {required} → {dependent}")
+    if item.state_conflict:
+        conflict = item.state_conflict
+        st.caption(f"Conflicting facts for {conflict.entity}.{conflict.attribute}: {', '.join(conflict.values)}")
+
+
+def show_interventions(graph):
+    effects = graph.graph.get("interventions", ())
+    if not effects:
+        return
+    rows = []
+    for effect in effects:
+        action = graph.graph["travel_actions"][effect.travel_action_id]
+        if action.status != TravelStatus.ACTIVE:
+            outcome = "Withdrawn"
+        elif effect.event_id not in graph:
+            outcome = "Target removed"
+        else:
+            outcome = "Applied"
+        changes = [f"status = {effect.status}"] if effect.status is not None else []
+        if effect.state_changes is not None:
+            facts = ", ".join(f"{item.entity}.{item.attribute} = {item.value}" for item in effect.state_changes)
+            changes.append(f"state changes = {facts or 'none'}")
+        rows.append({"Trip": action.id, "Event": effect.event_id, "Effect": ", ".join(changes), "Status": outcome})
+    with st.expander("Intervention effects"):
+        st.dataframe(rows, hide_index=True)
+
+
+def show_pruning(metrics, limit_reason):
+    decision_share = metrics.exact_prefix_discard_share_pct
+    raw_share = metrics.raw_prefix_space_pruned_pct
+    left, right = st.columns(2)
+    left.metric("Exact decisions pruned", "N/A" if decision_share is None else f"{decision_share:.2f}%",
+                help="Cost-bound and dominance cuts divided by those cuts plus exact expansions.")
+    right.metric("Raw prefix space pruned", "N/A" if raw_share is None else f"{raw_share:.2f}%",
+                 help="Skipped descendants divided by all nonempty ordered prefixes. Available for small catalogs.")
+    if limit_reason:
+        st.caption("Pruning shares describe decisions observed before the search limit.")
+
+
 def show_repair(scenario, filename, chronological):
     graph = scenario.graph
-    report = detect_paradoxes(graph, scenario.constraints)
+    report, detection_metrics = scenario_detection(scenario, filename)
     st.subheader("Original timeline")
+    show_run_metrics("Detection", detection_metrics)
+    show_interventions(graph)
     if report.violations:
         for item in report.violations:
-            st.write(f"**{item.rule}** · {item.explanation}")
+            show_violation(graph, item)
     else:
         st.success("The original timeline is consistent under the selected rules.")
 
     with st.form("repair_options"):
         method = st.selectbox("Algorithm", ["Branch and Bound", "Greedy"])
+        if scenario.repair_edits is not None:
+            st.caption(f"Using {len(set(scenario.repair_edits))} distinct repair options from the scenario JSON.")
         protected = st.multiselect("Protected events", list(graph), default=scenario.data.get("protected_events", []))
         first, second, third, fourth = st.columns(4)
         candidates = first.number_input("Max edit attempts", min_value=0, max_value=50_000, value=5_000)
@@ -99,14 +186,21 @@ def show_repair(scenario, filename, chronological):
         trace = st.checkbox("Record a search tree", help="Records up to 30 decisions in Branch-and-Bound.")
         submitted = st.form_submit_button("Find repairs")
     if submitted:
-        result = repair_timeline(
-            graph, scenario.constraints, protected_events=protected,
-            method="greedy" if method == "Greedy" else "branch_and_bound",
+        exact = method != "Greedy"
+        catalog = scenario.repair_edits
+        if catalog is None:
+            catalog = default_edits(graph, frozenset(protected))
+        call = partial(
+            repair_timeline, graph, scenario.constraints, edits=catalog, protected_events=protected,
+            method="branch_and_bound" if exact else "greedy",
             limits=SearchLimits(candidates, seconds, alternatives, explored),
+            track_prefix_pruning=exact and len(set(catalog)) <= RAW_PREFIX_LIMIT,
             trace_limit=30 if trace else 0,
         )
-        st.session_state["repair-result"] = (filename, result, tuple(protected))
-    stored_file, stored_result, used_protection = st.session_state.get("repair-result", (None, None, ()))
+        result, repair_metrics = measure_run(call, timeout=45 + 2 * seconds)
+        st.session_state["measured-repair"] = (filename, result, tuple(protected), repair_metrics, exact)
+    stored_file, stored_result, used_protection, repair_metrics, exact = st.session_state.get(
+        "measured-repair", (None, None, (), None, False))
     result = stored_result if stored_file == filename else None
     labels = {
         RepairStatus.ALREADY_CONSISTENT: "Already consistent at zero cost",
@@ -120,12 +214,15 @@ def show_repair(scenario, filename, chronological):
             st.info(f"Search stopped at the {result.limit_reason} limit. Optimality is unproven.")
         else:
             st.info(labels[result.status])
+        show_run_metrics("Repair", repair_metrics)
         metrics = result.metrics
         columns = st.columns(4)
         columns[0].metric("Edit attempts", metrics.candidates_explored)
         columns[1].metric("Alternatives explored", metrics.alternatives_explored)
         columns[2].metric("States expanded", metrics.expanded)
         columns[3].metric("Pruned", metrics.pruned)
+        if exact:
+            show_pruning(metrics, result.limit_reason)
         if result.trace:
             show_search_trace(result)
     if result is None or result.best is None:
@@ -160,6 +257,7 @@ def show_repair(scenario, filename, chronological):
         st.markdown("**Repaired · consistent**")
         show_graph(after, alternative.report, layout=shared_layout, protected=used_protection, changed=edited)
         show_event_details(after)
+        show_interventions(alternative.graph)
 
 
 def show_search_trace(result):
@@ -243,12 +341,12 @@ elif section in ("Graph Builder", "Paradox Detection", "Timeline Repair"):
     try:
         if upload is None:
             selected = st.selectbox("Illustrative scenario", sorted(p.name for p in examples.glob("*.json")))
-            scenario = load_scenario(examples / selected)
+            content = (examples / selected).read_bytes()
         else:
             content = upload.getvalue()
-            selected = "upload:" + sha256(content).hexdigest()
-            scenario = parse_scenario(content)
             st.caption(f"Uploaded timeline: {upload.name}")
+        scenario = parse_scenario(content)
+        scenario_key = sha256(content).hexdigest()
     except (ValueError, OSError, RecursionError) as error:
         st.error(f"Cannot load timeline: {error}")
         st.stop()
@@ -258,19 +356,22 @@ elif section in ("Graph Builder", "Paradox Detection", "Timeline Repair"):
     style = st.radio("Graph layout", ["Chronological", "Causal structure"], horizontal=True)
     chronological = style == "Chronological"
     if section == "Timeline Repair":
-        show_repair(scenario, selected, chronological)
+        show_repair(scenario, scenario_key, chronological)
     elif section == "Graph Builder":
         shown, = graph_scope(graph, None)
         show_graph(shown, layout=layout_timeline(shown, chronological=chronological),
                    protected=scenario.data.get("protected_events", []))
         show_event_details(shown)
+        show_interventions(graph)
         st.json(scenario.data, expanded=False)
     else:
-        report = detect_paradoxes(graph, scenario.constraints)
+        report, metrics = scenario_detection(scenario, scenario_key)
+        show_run_metrics("Detection", metrics)
         shown, = graph_scope(graph, report)
         show_graph(shown, report, layout=layout_timeline(shown, chronological=chronological),
                    protected=scenario.data.get("protected_events", []))
         show_event_details(shown)
+        show_interventions(graph)
         if report.consistent:
             st.success("Consistent under the selected rules")
         else:
@@ -286,12 +387,6 @@ elif section in ("Graph Builder", "Paradox Detection", "Timeline Repair"):
         if not report.violations:
             st.write("No consistency violations found.")
         for item in report.violations:
-            st.markdown(f"**{item.kind.value.title()} · `{item.rule}`**")
-            st.write(item.explanation)
-            st.caption("Events: " + ", ".join(
-                f"{event} ({graph.nodes[event]['label']})" if event in graph else f"{event} (missing)"
-                for event in item.event_ids))
-            if item.relations:
-                st.caption("Relations: " + ", ".join(f"{source} → {target}" for source, target in item.relations))
+            show_violation(graph, item)
 else:
     show_benchmarks(section)

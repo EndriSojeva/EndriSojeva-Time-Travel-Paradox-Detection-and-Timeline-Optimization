@@ -232,6 +232,15 @@ candidate-limited run. The numeric results describe the supplied fixtures.
 
 ## Experimental evaluation
 
+Streamlit also measures the currently loaded scenario. It runs detection
+or repair in a fresh process and reports elapsed time for the first call
+without tracing. On Windows and Linux the same worker reports its lifetime
+resident peak before tracing starts. A separate replay measures peak
+Python allocations under the same search limits. Instrumentation may
+change how many states that replay reaches before a time limit. When the
+worker is unavailable, the application still runs the analysis and marks
+the memory metrics as unavailable.
+
 The full profile tests DAGs with 10, 100, 500 and 2,000 events. Each size uses
 forward-edge probabilities 0.005 and 0.025 with seeds 42 and 73. The runner stores
 realized directed edge density separately. Additional families plant disjoint
