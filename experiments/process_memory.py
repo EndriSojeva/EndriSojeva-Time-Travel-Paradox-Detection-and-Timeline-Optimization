@@ -1,5 +1,6 @@
 """Measure a single workload in a fresh process, outside the timed trial."""
 
+import os
 import pickle
 import subprocess
 import sys
@@ -44,8 +45,10 @@ def measure_peak(call) -> int | None:
     if not (sys.platform.startswith("linux") or sys.platform == "win32"):
         return None
     # Only this benchmark's own callables and data travel over the private pipe.
+    # Notebook kernels may add a snapshot and its installed package to sys.path.
+    environment = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
     worker = subprocess.run([sys.executable, "-m", "experiments.process_memory"],
-                            input=pickle.dumps(call), stdout=subprocess.PIPE, check=True)
+                            input=pickle.dumps(call), stdout=subprocess.PIPE, env=environment, check=True)
     return int(worker.stdout) if worker.stdout.strip() else None
 
 

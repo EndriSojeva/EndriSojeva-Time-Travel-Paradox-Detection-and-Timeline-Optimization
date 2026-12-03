@@ -24,7 +24,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.skipif(not sys.platform.startswith(("linux", "win32")), reason="Resident peak API unavailable")
-def test_isolated_resident_peak_responds_to_touched_memory():
+def test_isolated_resident_peak_responds_to_touched_memory(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
     baseline = measure_peak(partial(bytes, 1))
     # Nonzero bytes ensure the pages are touched rather than just reserved.
     allocated = measure_peak(partial(bytes.__mul__, b"x", 48 * 1024 * 1024))
