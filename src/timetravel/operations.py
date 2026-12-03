@@ -7,7 +7,7 @@ from enum import StrEnum
 import networkx as nx
 
 from .graph import event_attributes, get_event, insert_relation, relation_kind
-from .models import CausalRelation, Event, RelationKind, require_number, require_text
+from .models import CausalRelation, Event, EventStatus, RelationKind, StateChange, require_number, require_text
 
 
 class TravelStatus(StrEnum):
@@ -21,6 +21,31 @@ class TravelAction:
     id: str
     status: TravelStatus
     endpoints: tuple[str, str] | None = None
+
+
+@dataclass(frozen=True)
+class Intervention:
+    """A declared effect of a named trip on another event."""
+
+    travel_action_id: str
+    event_id: str
+    status: EventStatus | None = None
+    state_changes: tuple[StateChange, ...] | None = None
+
+    def __post_init__(self) -> None:
+        require_text(self.travel_action_id, "Travel action ID")
+        require_text(self.event_id, "Intervention event ID")
+        if self.status is None and self.state_changes is None:
+            raise ValueError("An intervention must set a status or state changes")
+        if self.status is not None:
+            object.__setattr__(self, "status", EventStatus(self.status))
+        if self.state_changes is not None:
+            if not isinstance(self.state_changes, (list, tuple)):
+                raise ValueError("Intervention state changes must be an array")
+            changes = tuple(StateChange(**item) if isinstance(item, dict) else item for item in self.state_changes)
+            if not all(isinstance(item, StateChange) for item in changes):
+                raise ValueError("Each intervention state change must be a StateChange")
+            object.__setattr__(self, "state_changes", changes)
 
 
 TimelineValue = Event | CausalRelation | TravelAction
@@ -46,8 +71,52 @@ class OperationResult:
 
 
 def _result(graph: nx.DiGraph, record: EditRecord) -> OperationResult:
+    if graph.graph.get("interventions"):
+        _refresh_interventions(graph)
     graph.graph["timeline_history"] = (*graph.graph.get("timeline_history", ()), record)
     return OperationResult(graph, record)
+
+
+def _refresh_interventions(graph: nx.DiGraph) -> None:
+    baseline = graph.graph["intervention_baseline"]
+    for event_id in tuple(baseline):
+        if event_id in graph:
+            graph.nodes[event_id].update(event_attributes(baseline[event_id]))
+        else:
+            del baseline[event_id]
+    for effect in graph.graph["interventions"]:
+        event_id = effect.event_id
+        if event_id not in graph:
+            continue
+        if event_id not in baseline:
+            baseline[event_id] = get_event(graph, event_id)
+        action = graph.graph["travel_actions"][effect.travel_action_id]
+        if action.status != TravelStatus.ACTIVE:
+            continue
+        event = get_event(graph, event_id)
+        if event.time < graph.nodes[action.endpoints[1]]["time"]:
+            raise ValueError(f"Intervention on {event_id} precedes the arrival of {action.id}")
+        updates = {}
+        if effect.status is not None:
+            updates["status"] = effect.status
+        if effect.state_changes is not None:
+            updates["state_changes"] = effect.state_changes
+        graph.nodes[event_id].update(event_attributes(replace(event, **updates)))
+
+
+def apply_interventions(graph: nx.DiGraph, effects: tuple[Intervention, ...]) -> nx.DiGraph:
+    """Register ordered effects and project active trips over the unchanged baseline."""
+    for index, effect in enumerate(effects):
+        action = graph.graph.get("travel_actions", {}).get(effect.travel_action_id)
+        if action is None or action.status != TravelStatus.ACTIVE:
+            raise ValueError(f"interventions[{index}] requires an active trip: {effect.travel_action_id}")
+        if effect.event_id not in graph:
+            raise ValueError(f"interventions[{index}] targets an unknown event: {effect.event_id}")
+    candidate = deepcopy(graph)
+    candidate.graph["interventions"] = (*candidate.graph.get("interventions", ()), *effects)
+    candidate.graph.setdefault("intervention_baseline", {})
+    _refresh_interventions(candidate)
+    return candidate
 
 
 def _get_relation(graph: nx.DiGraph, source: str, target: str) -> CausalRelation:
@@ -77,9 +146,12 @@ def add_event(graph: nx.DiGraph, event: Event) -> OperationResult:
 
 
 def _change_event(graph: nx.DiGraph, event: Event, operation: str) -> OperationResult:
-    previous = get_event(graph, event.id)
+    previous = graph.graph.get("intervention_baseline", {}).get(event.id) or get_event(graph, event.id)
     candidate = deepcopy(graph)
     candidate.nodes[event.id].update(event_attributes(event))
+    baseline = candidate.graph.get("intervention_baseline", {})
+    if event.id in baseline:
+        baseline[event.id] = event
     for source, target in _incident_edges(candidate, event.id):
         relation_kind(candidate, _get_relation(candidate, source, target))
     return _result(candidate, EditRecord(operation, previous.modification_cost, previous, event))
@@ -91,7 +163,8 @@ def modify_event(graph: nx.DiGraph, event: Event) -> OperationResult:
 
 
 def reschedule_event(graph: nx.DiGraph, event_id: str, time: float) -> OperationResult:
-    event = replace(get_event(graph, event_id), time=time)
+    baseline = graph.graph.get("intervention_baseline", {})
+    event = replace(baseline[event_id] if event_id in baseline else get_event(graph, event_id), time=time)
     return _change_event(graph, event, "reschedule_event")
 
 
@@ -181,9 +254,16 @@ def cancel_travel(graph: nx.DiGraph, action_id: str, cost: float = 1.0) -> Opera
 def prevent_travel(graph: nx.DiGraph, action_id: str, cost: float = 1.0) -> OperationResult:
     require_text(action_id, "Travel action ID")
     require_number(cost, "Prevention costs", nonnegative=True)
-    if action_id in graph.graph.get("travel_actions", {}):
-        raise ValueError(f"Travel action is already registered: {action_id}")
+    previous = graph.graph.get("travel_actions", {}).get(action_id)
+    removed_relations = ()
     candidate = deepcopy(graph)
-    action = TravelAction(action_id, TravelStatus.PREVENTED)
+    if previous is None:
+        action = TravelAction(action_id, TravelStatus.PREVENTED)
+    elif previous.status == TravelStatus.ACTIVE:
+        removed_relations = (_get_relation(candidate, *previous.endpoints),)
+        candidate.remove_edge(*previous.endpoints)
+        action = replace(previous, status=TravelStatus.PREVENTED)
+    else:
+        raise ValueError(f"Travel action is already inactive: {action_id}")
     candidate.graph.setdefault("travel_actions", {})[action_id] = action
-    return _result(candidate, EditRecord("prevent_travel", cost, after=action))
+    return _result(candidate, EditRecord("prevent_travel", cost, previous, action, removed_relations))

@@ -28,6 +28,11 @@ Let *M* be the number of distinct catalog entries, *K* the result limit, and
 attempts. Branch-and-Bound may visit up to *P(M) = Σ(d=0..M) M!/(M−d)!*
 ordered prefixes before pruning, memoization or resource limits. Each valid
 transition copies a graph, constructs a timeline key and validates constraints.
+With declared interventions, a transition also restores the saved baseline
+and reapplies active effects in order. Its extra time is linear in the
+number and payload size of the effect and baseline records. Graph copies
+carry both sets of records. The search key includes the baseline for affected
+events, since equivalent visible states can diverge when a trip is withdrawn.
 Built-in rules allow rejected candidates to skip SCC and witness construction.
 An insertion or removal of a heap entry costs *O(log F)* rank comparisons for
 frontier size *F*. The cost bound is reused between updates to the retained

@@ -38,6 +38,18 @@ Builder, Paradox Detection and Timeline Repair. Start from a file under
 `required_events`, for example `["e0"]`. Timeline Repair exposes separate budgets
 for edit attempts, distinct alternatives explored and alternatives returned.
 
+Load `intervention_repair.json` to see a trip block an ancestor's survival.
+The detector reports both the graph edge and the declared prerequisite.
+In Timeline Repair, the supplied catalog lets Branch-and-Bound prove that
+preventing the trip for 2 units is cheaper than cancelling it for 3.
+Custom JSON scenarios can declare ordered `interventions` and a priced
+`repair_edits` catalog. See the [scenario fields and examples](docs/methodology.md#ordered-interventions-and-repair-catalogs).
+
+The detection and repair pages display wall time and two memory metrics for
+the current input. Repair also reports exact decision pruning and, for small
+catalogs, the share of raw ordered prefixes skipped. An interrupted search
+reports the metrics observed up to the limit.
+
 The default graph lays out distinct timestamps from left to right with equal
 spacing, and stacks events that share a timestamp. Switch to **Causal structure**
 to group by graph connectivity or **Conflicts only** to show implicated events.

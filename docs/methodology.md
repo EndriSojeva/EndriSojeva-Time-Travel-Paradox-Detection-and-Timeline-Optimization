@@ -22,6 +22,37 @@ assertions are outside this model.
 
 ## Operations and costs
 
+### Ordered interventions and repair catalogs
+
+A scenario's optional `interventions` array describes effects of named
+`travel_actions`. Each object identifies a `travel_action_id` and an `event_id`,
+then sets a `status`, a replacement array of `state_changes`, or both. The
+destination event of the trip is its arrival. An intervention may affect
+events at or after that arrival. The engine applies the effects in array
+order and checks the resulting facts against the original dependencies and
+prerequisites. Effects remain explicit inputs to the model.
+
+The graph retains the original record of each affected event. Withdrawal
+of a trip by cancellation, prevention or removal of its edge restores that
+baseline and reapplies the remaining active effects. For example, in
+[`intervention_repair.json`](../data/examples/intervention_repair.json),
+an intervention prevents the ancestor's survival while the descendant's
+birth and departure are still recorded. The solver identifies both the
+causal edge and the declared prerequisite. Preventing the trip costs 2
+and restores the ancestor. Cancelling it costs 3. Edits to affected events
+update their baseline before the active effects are projected.
+
+An optional `repair_edits` array replaces the automatic edit catalog.
+Each entry contains a `kind`, `target` and optional `cost`.
+`reschedule_event` uses a numeric `value` for the new time.
+`modify_event` and `modify_relation` accept a complete replacement object
+as their `value`. Relation targets use a two-ID array. An omitted catalog
+selects the automatic options; an empty array permits zero proposed edits.
+An omitted cost uses the model's default fee. Explicit fees are finite and
+nonnegative, so cumulative cost remains a valid lower bound.
+
+### Copy-on-write operations
+
 All operations in `timetravel.operations` take a graph from `build_graph`. A valid
 operation returns `OperationResult(graph, record)` with a deep copy and its cost.
 A rejected operation raises `ValueError` and leaves the input unchanged. Graphs
@@ -200,6 +231,15 @@ an already consistent cycle (cost 0), an infeasible protected case and a
 candidate-limited run. The numeric results describe the supplied fixtures.
 
 ## Experimental evaluation
+
+Streamlit also measures the currently loaded scenario. It runs detection
+or repair in a fresh process and reports elapsed time for the first call
+without tracing. On Windows and Linux the same worker reports its lifetime
+resident peak before tracing starts. A separate replay measures peak
+Python allocations under the same search limits. Instrumentation may
+change how many states that replay reaches before a time limit. When the
+worker is unavailable, the application still runs the analysis and marks
+the memory metrics as unavailable.
 
 The full profile tests DAGs with 10, 100, 500 and 2,000 events. Each size uses
 forward-edge probabilities 0.005 and 0.025 with seeds 42 and 73. The runner stores
