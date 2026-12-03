@@ -180,7 +180,13 @@ def show_benchmarks(section):
         st.info("Run the benchmark to generate the reference tables and figures.")
         return
     environment = json.loads((reference / "environment.json").read_text(encoding="utf-8"))
-    data = pd.read_csv(reference / "summary.csv")
+    displayed_fields = {
+        "suite", "scenario", "algorithm", "events", "relations", "runtime_seconds_median",
+        "peak_python_bytes_median", "peak_resident_bytes_median", "cost_median", "proven_trials",
+        "candidates_explored_median", "alternatives_explored_median", "statuses", "correct_trials",
+        "correctly_detected_paradoxes_median", "false_positive_paradoxes_median", "missed_paradoxes_median",
+    }
+    data = pd.read_csv(reference / "summary.csv", usecols=displayed_fields.__contains__)
     data["runtime_ms"] = data["runtime_seconds_median"] * 1_000
     data["peak_python_kib"] = data["peak_python_bytes_median"] / 1024
     memory_columns = ["peak_python_kib"]
