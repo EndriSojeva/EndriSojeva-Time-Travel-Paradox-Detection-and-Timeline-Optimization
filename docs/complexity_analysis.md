@@ -21,15 +21,59 @@ text add time proportional to their size. The assertion index requires O(S)
 space, status and structural working data require O(V), and violations can add
 O(E + S + A + R) output space. Custom rules can have different bounds.
 
-With M single-use catalog entries, Greedy makes at most M(M + 1)/2 candidate
-attempts and retains a current state, candidates under comparison and visited
-keys. Branch-and-Bound may visit up to the number of ordered prefixes,
-Σ[d=0..M] M!/(M-d)!, before pruning, memoization or resource limits. Its frontier
-and memo can also grow exponentially or worse with the problem size. Each
-attempt additionally pays for graph copying, validation and state indexing.
-The best-first frontier incurs a logarithmic heap cost per insertion and removal
-in terms of frontier size. Ranking up to K retained solutions may scan K entries.
-Pruning does not guarantee polynomial complexity. In the recorded experiment,
+## Repair search
+
+Let *M* be the number of distinct catalog entries, *K* the result limit, and
+*D ≤ M* the maximum edit depth reached. Greedy makes at most *M(M+1)/2*
+attempts. Branch-and-Bound may visit up to *P(M) = Σ(d=0..M) M!/(M−d)!*
+ordered prefixes before pruning, memoization or resource limits. Each valid
+transition copies a graph, constructs a timeline key and validates constraints.
+Built-in rules allow rejected candidates to skip SCC and witness construction.
+An insertion or removal of a heap entry costs *O(log F)* rank comparisons for
+frontier size *F*. The cost bound is reused between updates to the retained
+solutions, which can scan up to *K* ranks. Equal-cost prefixes remain eligible
+so that ties and multiple alternatives can be resolved. Greedy provides a
+feasible upper bound when it finds a solution. It offers no global optimum
+guarantee.
+
+Use the following peak sizes over the run. Count storage for graph and rule
+payloads as well as the containers holding them.
+
+| Symbol | Storage represented |
+| --- | --- |
+| *G* | One graph plus its metadata and copy workspace, including NetworkX adjacency maps, event state assertions, recorded trips, and inherited history. For histories with at most *J* entries and *W* total record payload (including cascaded edge records), this is *O(V + E + S + A + J + W)* for standard graph data. |
+| *Q* | One key, with event, relation and trip entries and event assertion payload. For built-in data it is bounded by *O(V + E + S + A)*. Custom-rule identities also hold an ordered path of length at most *D*. |
+| *B* | One detection report, at most *O(V + E + S + A + R)* plus variable-length text for built-in rules. An inconsistent built-in candidate retains just the constraint violations. |
+| *L* | One remaining-edit bitmask in machine words, *O(1 + M / w)* for word width *w*. |
+| *U* | Distinct evaluated identities, plus the original. Their keys live for the whole search. Greedy's visited set also references at most *D+1* of them. |
+| *N* | Exact-search memo entries for timeline key, remaining mask and (for custom rules) path. Each stores a best rank, which also references an ordered path. |
+| *F* | Peak live heap entries, including entries left stale by dominance updates. |
+
+A live state is bounded by *H = O(G + Q + B + D + L)*, with *D* covering
+the path and edit-reference tuple. A rank holds an exact fractional cost.
+The formulas treat scalar costs and IDs as bounded-size values. For arbitrary
+precision, include the maximum numerator/denominator size in each state and
+memo rank and account for it in rank comparisons.
+
+- **Greedy** keeps a constant number of graph-bearing states, including the
+  original, current, best trial and incumbent. Space is
+  *O(M + H + U(Q + D))* as a uniform bound. Drop *D* from the identity term
+  for built-in rules.
+- **Branch-and-Bound** uses
+  *O(M + (F + K + 1)H + U(Q + D) + N(Q + D + L))* space. This upper
+  bound allows keys to be charged under both a live state and an index.
+  Memo and deduplication tables retain keys and ranks even after their graph
+  copies are released. There is no persistent report cache.
+- **Output and limits**. Returning results copies up to *K* graphs for
+  independent use. At most one candidate is built per attempted edit.
+  The attempt cap therefore bounds *F*, *U* and *N* by the number of
+  attempts plus one. The explored-alternative cap also bounds *U*.
+  Without caps, *F*, *U* and *N* can grow as large as *P(M)* in the
+  worst-case bound. A wall-clock cap is checked between search decisions,
+  so a single costly transition can overrun it. Custom constraints can
+  add their own time and space overhead.
+
+In the recorded experiment,
 increasing forward-edge probability at a fixed 2,000 vertices increased the
 observed traversal time. Changes in DFS runtime also depend on how early a
 witness is found. The independent oracle is capped at six edits, and exact raw

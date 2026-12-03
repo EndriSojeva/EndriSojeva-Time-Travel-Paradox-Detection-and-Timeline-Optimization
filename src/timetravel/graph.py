@@ -7,16 +7,18 @@ import networkx as nx
 
 from .models import CausalRelation, Event, RelationKind
 
+_EVENT_ATTRIBUTES = tuple(field.name for field in fields(Event) if field.name != "id")
+
 
 def event_attributes(event: Event) -> dict:
-    return {field.name: getattr(event, field.name) for field in fields(Event) if field.name != "id"}
+    return {name: getattr(event, name) for name in _EVENT_ATTRIBUTES}
 
 
 def get_event(graph: nx.DiGraph, event_id: str) -> Event:
     if event_id not in graph:
         raise ValueError(f"Unknown event: {event_id}")
     data = graph.nodes[event_id]
-    return Event(event_id, **{field.name: data[field.name] for field in fields(Event) if field.name in data and field.name != "id"})
+    return Event(event_id, **{name: data[name] for name in _EVENT_ATTRIBUTES if name in data})
 
 
 def relation_kind(graph: nx.DiGraph, relation: CausalRelation) -> RelationKind:
