@@ -9,7 +9,8 @@ import networkx as nx
 from .constraints import DEFAULT_CONSTRAINTS, EventPreconditions, EventPrerequisite, RequiredEvents, TimelineConstraint
 from .graph import build_graph
 from .models import CausalRelation, Event, require_text
-from .operations import travel_to_past
+from .operations import Intervention, apply_interventions, travel_to_past
+from .repair import EditKind, RepairEdit
 
 
 @dataclass(frozen=True)
@@ -18,6 +19,18 @@ class Scenario:
     graph: nx.DiGraph
     constraints: tuple[TimelineConstraint, ...]
     data: dict
+    repair_edits: tuple[RepairEdit, ...] | None = None
+
+
+def _repair_edit(kind, target, value=None, cost=None) -> RepairEdit:
+    kind = EditKind(kind)
+    if kind in (EditKind.REMOVE_RELATION, EditKind.MODIFY_RELATION) and isinstance(target, list):
+        target = tuple(target)
+    if kind == EditKind.MODIFY_EVENT and isinstance(value, dict):
+        value = Event(**value)
+    elif kind == EditKind.MODIFY_RELATION and isinstance(value, dict):
+        value = CausalRelation(**value)
+    return RepairEdit(kind, target, value, cost)
 
 
 def load_scenario(path: Path) -> Scenario:
@@ -62,6 +75,13 @@ def parse_scenario(source: str | bytes) -> Scenario:
             graph = travel_to_past(graph, *action).graph
         except (TypeError, ValueError) as error:
             raise ValueError(f"travel_actions[{index}]: {error}") from error
+    effects = tuple(records("interventions", Intervention))
+    if effects:
+        try:
+            graph = apply_interventions(graph, effects)
+        except ValueError as error:
+            raise ValueError(f"interventions: {error}") from error
+    edits = tuple(records("repair_edits", _repair_edit)) if "repair_edits" in data else None
     prerequisites = tuple(records("prerequisites", EventPrerequisite))
     required = tuple(array("required_events"))
     protected = array("protected_events")
@@ -71,4 +91,4 @@ def parse_scenario(source: str | bytes) -> Scenario:
             if field == "protected_events" and event_id not in graph:
                 raise ValueError(f"{field}[{index}] does not name an existing event")
     return Scenario(data["description"], graph,
-                    (*DEFAULT_CONSTRAINTS, EventPreconditions(prerequisites), RequiredEvents(required)), data)
+                    (*DEFAULT_CONSTRAINTS, EventPreconditions(prerequisites), RequiredEvents(required)), data, edits)

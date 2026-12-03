@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "description": "A named trip changes the ancestor's survival. Preventing the trip withdraws the intervention and restores the original history.",
+  "event_count": 4,
+  "events": [
+    {"id": "ancestor", "label": "Ancestor survives", "time": 1920, "modification_cost": 6},
+    {"id": "birth", "label": "Traveler is born", "time": 1970, "modification_cost": 8},
+    {"id": "departure", "label": "Traveler departs", "time": 2020, "modification_cost": 8},
+    {"id": "arrival", "label": "Traveler arrives in the past", "time": 1919, "modification_cost": 8}
+  ],
+  "relations": [
+    {"source": "ancestor", "target": "birth"},
+    {"source": "birth", "target": "departure"}
+  ],
+  "travel_actions": [["trip", "departure", "arrival", 3]],
+  "interventions": [{"travel_action_id": "trip", "event_id": "ancestor", "status": "prevented"}],
+  "prerequisites": [{"event_id": "departure", "required_event_id": "ancestor"}],
+  "repair_edits": [
+    {"kind": "prevent_travel", "target": "trip", "cost": 2},
+    {"kind": "cancel_travel", "target": "trip", "cost": 3},
+    {"kind": "remove_event", "target": "birth", "cost": 9}
+  ]
+}

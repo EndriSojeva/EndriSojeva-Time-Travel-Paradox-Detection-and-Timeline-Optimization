@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from fractions import Fraction
 from functools import cached_property
@@ -64,11 +64,18 @@ class RepairEdit:
         elif self.value is not None:
             raise ValueError(f"{kind} does not take a replacement value")
         if self.cost is not None:
-            if kind not in (EditKind.CANCEL_TRAVEL, EditKind.PREVENT_TRAVEL):
-                raise ValueError("Only travel edits accept an explicit fee")
-            require_number(self.cost, "Travel edit cost", nonnegative=True)
+            require_number(self.cost, "Repair edit cost", nonnegative=True)
 
     def apply(self, graph: nx.DiGraph, protected_events: frozenset[str] = frozenset()) -> operations.OperationResult:
+        result = self._apply(graph, protected_events)
+        if self.cost is None or self.kind in (EditKind.CANCEL_TRAVEL, EditKind.PREVENT_TRAVEL):
+            return result
+        record = replace(result.record, cost=self.cost)
+        history = result.graph.graph["timeline_history"]
+        result.graph.graph["timeline_history"] = (*history[:-1], record)
+        return operations.OperationResult(result.graph, record)
+
+    def _apply(self, graph: nx.DiGraph, protected_events: frozenset[str]) -> operations.OperationResult:
         kind = self.kind
         if kind in (EditKind.REMOVE_EVENT, EditKind.MODIFY_EVENT, EditKind.RESCHEDULE_EVENT):
             if self.target in protected_events:
@@ -192,8 +199,12 @@ def _relations(graph: nx.DiGraph) -> dict:
 
 
 def _timeline_key(graph: nx.DiGraph) -> tuple:
-    return (frozenset(_events(graph).items()), frozenset(_relations(graph).items()),
-            frozenset(graph.graph.get("travel_actions", {}).items()))
+    key = (frozenset(_events(graph).items()), frozenset(_relations(graph).items()),
+           frozenset(graph.graph.get("travel_actions", {}).items()))
+    if graph.graph.get("interventions"):
+        # Identical visible facts can diverge once an intervention is withdrawn.
+        return (*key, frozenset(graph.graph["intervention_baseline"].items()))
+    return key
 
 
 @dataclass(frozen=True)

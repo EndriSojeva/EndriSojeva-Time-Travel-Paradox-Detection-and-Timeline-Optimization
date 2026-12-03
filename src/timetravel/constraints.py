@@ -17,12 +17,21 @@ class ConstraintKind(StrEnum):
 
 
 @dataclass(frozen=True)
+class StateConflict:
+    entity: str
+    attribute: str
+    values: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class ConstraintViolation:
     rule: str
     event_ids: tuple[str, ...]
     explanation: str
     kind: ConstraintKind = ConstraintKind.LOGICAL
     relations: tuple[tuple[str, str], ...] = ()
+    prerequisite: tuple[str, str] | None = None
+    state_conflict: StateConflict | None = None
 
 
 class TimelineConstraint(Protocol):
@@ -54,7 +63,8 @@ class ExclusiveState:
 
         return [
             ConstraintViolation("exclusive_state", tuple(events),
-                                f"At {time}, {entity}.{attribute} has incompatible values: {', '.join(values)}.")
+                                f"At {time}, {entity}.{attribute} has incompatible values: {', '.join(values)}.",
+                                state_conflict=StateConflict(entity, attribute, tuple(values)))
             for (time, entity, attribute), (values, events) in assertions.items() if len(values) > 1
         ]
 
@@ -99,6 +109,7 @@ class EventPreconditions:
                 violations.append(ConstraintViolation(
                     "event_precondition", (rule.event_id, rule.required_event_id),
                     f"{rule.event_id} occurred, but requires {rule.required_event_id}, which is {state}.",
+                    prerequisite=(rule.required_event_id, rule.event_id),
                 ))
         return violations
 
