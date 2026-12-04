@@ -38,6 +38,18 @@ Builder, Paradox Detection and Timeline Repair. Start from a file under
 `required_events`, for example `["e0"]`. Timeline Repair exposes separate budgets
 for edit attempts, distinct alternatives explored and alternatives returned.
 
+In **Graph Builder**, use **New scenario** or **Edit a copy of this scenario**
+to open the editor. Save events, relations, trips, interventions and repair
+options as records. Enable **Use a custom repair catalog** in scenario settings
+to enter priced options. **Use this scenario** validates the draft and makes it
+the active input in Graph Builder, Paradox Detection and Timeline Repair.
+Download the scenario JSON to reuse it in another session. Use the sidebar
+import control to load an existing file.
+
+Detection and repair offer downloadable JSON reports. A repair report includes
+the original input, selected algorithm, catalog, limits, measured resources,
+constraint evidence, alternatives, exact costs and proof status.
+
 Load `intervention_repair.json` to see a trip block an ancestor's survival.
 The detector reports both the graph edge and the declared prerequisite.
 In Timeline Repair, the supplied catalog lets Branch-and-Bound prove that

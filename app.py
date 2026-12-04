@@ -1,6 +1,7 @@
 """Streamlit shell for the academic timeline analysis project."""
 
 import json
+from dataclasses import asdict
 from functools import partial
 from hashlib import sha256
 from io import BytesIO
@@ -13,10 +14,12 @@ import networkx as nx
 import pandas as pd
 import streamlit as st
 
+from scenario_editor import show_editor
 from timetravel.detection import detect_paradoxes
 from timetravel.measurement import WorkloadMetrics, measure_workload
 from timetravel.operations import TravelStatus
 from timetravel.repair import RAW_PREFIX_LIMIT, RepairStatus, SearchLimits, default_edits, repair_timeline
+from timetravel.reporting import scenario_report
 from timetravel.scenarios import parse_scenario
 from timetravel.visualization import conflict_subgraph, draw_search_tree, draw_timeline, layout_timeline
 
@@ -190,17 +193,19 @@ def show_repair(scenario, filename, chronological):
         catalog = scenario.repair_edits
         if catalog is None:
             catalog = default_edits(graph, frozenset(protected))
+        limits = SearchLimits(candidates, seconds, alternatives, explored)
+        configuration = {"method": "branch_and_bound" if exact else "greedy", "limits": asdict(limits),
+                         "protected_events": protected, "catalog": [asdict(edit) for edit in dict.fromkeys(catalog)]}
         call = partial(
             repair_timeline, graph, scenario.constraints, edits=catalog, protected_events=protected,
-            method="branch_and_bound" if exact else "greedy",
-            limits=SearchLimits(candidates, seconds, alternatives, explored),
+            method=configuration["method"], limits=limits,
             track_prefix_pruning=exact and len(set(catalog)) <= RAW_PREFIX_LIMIT,
             trace_limit=30 if trace else 0,
         )
         result, repair_metrics = measure_run(call, timeout=45 + 2 * seconds)
-        st.session_state["measured-repair"] = (filename, result, tuple(protected), repair_metrics, exact)
-    stored_file, stored_result, used_protection, repair_metrics, exact = st.session_state.get(
-        "measured-repair", (None, None, (), None, False))
+        st.session_state["scenario-repair-run"] = (filename, result, tuple(protected), repair_metrics, configuration)
+    stored_file, stored_result, used_protection, repair_metrics, configuration = st.session_state.get(
+        "scenario-repair-run", (None, None, (), None, None))
     result = stored_result if stored_file == filename else None
     labels = {
         RepairStatus.ALREADY_CONSISTENT: "Already consistent at zero cost",
@@ -221,10 +226,13 @@ def show_repair(scenario, filename, chronological):
         columns[1].metric("Alternatives explored", metrics.alternatives_explored)
         columns[2].metric("States expanded", metrics.expanded)
         columns[3].metric("Pruned", metrics.pruned)
-        if exact:
+        if configuration["method"] == "branch_and_bound":
             show_pruning(metrics, result.limit_reason)
         if result.trace:
             show_search_trace(result)
+        st.download_button("Download repair report", scenario_report(
+            scenario, report, detection_metrics, repair=result, configuration=configuration,
+            measurement=repair_metrics), "repair-report.json", "application/json")
     if result is None or result.best is None:
         shown, = graph_scope(graph, report)
         show_graph(shown, report, layout=layout_timeline(shown, chronological=chronological),
@@ -330,7 +338,10 @@ st.set_page_config(page_title="Time Travel Lab", page_icon="⏳", layout="wide")
 st.sidebar.title("Time Travel Lab")
 section = st.sidebar.radio("Workspace", ["Dashboard", "Graph Builder", "Paradox Detection",
                                         "Timeline Repair", "Algorithm Comparison", "Performance Analysis"])
-upload = st.sidebar.file_uploader("Custom timeline (JSON)", type=["json"])
+with st.sidebar.expander("Import a custom scenario"):
+    upload = st.file_uploader("Custom timeline (JSON)", type=["json"])
+edited = st.session_state.get("edited-scenario")
+use_edited = edited is not None and st.sidebar.checkbox("Use edited scenario", key="use-edited-scenario")
 st.title(section)
 st.caption("Endri Sojeva · Time Travel Paradox Detection and Timeline Optimization")
 if section == "Dashboard":
@@ -339,8 +350,16 @@ if section == "Dashboard":
 elif section in ("Graph Builder", "Paradox Detection", "Timeline Repair"):
     examples = Path(__file__).parent / "data" / "examples"
     try:
-        if upload is None:
-            selected = st.selectbox("Illustrative scenario", sorted(p.name for p in examples.glob("*.json")))
+        if use_edited:
+            content = edited
+            st.caption("Using the saved editor scenario.")
+        elif upload is None:
+            names = sorted(p.name for p in examples.glob("*.json"))
+            current = st.session_state.get("selected-example")
+            if "example-widget" not in st.session_state:
+                st.session_state["example-widget"] = current if current in names else names[0]
+            selected = st.selectbox("Illustrative scenario", names, key="example-widget")
+            st.session_state["selected-example"] = selected
             content = (examples / selected).read_bytes()
         else:
             content = upload.getvalue()
@@ -349,6 +368,8 @@ elif section in ("Graph Builder", "Paradox Detection", "Timeline Repair"):
         scenario_key = sha256(content).hexdigest()
     except (ValueError, OSError, RecursionError) as error:
         st.error(f"Cannot load timeline: {error}")
+        if section == "Graph Builder":
+            show_editor(None)
         st.stop()
     graph = scenario.graph
     st.write(scenario.description)
@@ -364,6 +385,7 @@ elif section in ("Graph Builder", "Paradox Detection", "Timeline Repair"):
         show_event_details(shown)
         show_interventions(graph)
         st.json(scenario.data, expanded=False)
+        show_editor(scenario)
     else:
         report, metrics = scenario_detection(scenario, scenario_key)
         show_run_metrics("Detection", metrics)
@@ -388,5 +410,7 @@ elif section in ("Graph Builder", "Paradox Detection", "Timeline Repair"):
             st.write("No consistency violations found.")
         for item in report.violations:
             show_violation(graph, item)
+        st.download_button("Download detection report", scenario_report(scenario, report, metrics),
+                           "detection-report.json", "application/json")
 else:
     show_benchmarks(section)
