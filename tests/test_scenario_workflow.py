@@ -7,8 +7,10 @@ from streamlit.testing.v1 import AppTest
 
 from timetravel.detection import detect_paradoxes
 from timetravel.graph import get_event
+from timetravel.measurement import WorkloadMetrics
 from timetravel.operations import TravelStatus, cancel_travel, reschedule_event
 from timetravel.repair import SearchLimits, repair_timeline
+from timetravel.reporting import scenario_report
 from timetravel.scenarios import load_scenario, parse_scenario
 
 
@@ -112,3 +114,33 @@ def test_uploaded_intervention_reports_evidence_cost_and_run_metrics():
     assert metrics["Raw prefix space pruned"].endswith("%")
     assert any("Withdrawn" in list(table.value["Status"]) for table in app.dataframe
                if "Trip" in table.value.columns)
+
+
+def test_editor_catalog_remains_active_across_pages():
+    app = AppTest.from_file(str(APP), default_timeout=60).run()
+    app.sidebar.radio[0].set_value("Graph Builder").run()
+    app.selectbox[0].set_value("intervention_repair.json").run()
+    next(button for button in app.button if button.label == "Edit a copy of this scenario").click().run()
+    next(widget for widget in app.selectbox if widget.label == "Edit collection").set_value("Repair options").run()
+    next(widget for widget in app.selectbox if widget.label == "Record").set_value(0).run()
+    next(widget for widget in app.number_input if widget.label == "Repair fee").set_value(1.5)
+    next(button for button in app.button if button.label == "Save record").click().run()
+    next(button for button in app.button if button.label == "Use this scenario").click().run()
+    app.sidebar.radio[0].set_value("Timeline Repair").run()
+    next(button for button in app.button if button.label == "Find repairs").click().run()
+    assert not app.exception
+    assert next(metric.value for metric in app.metric if metric.label == "Total repair cost") == "3/2"
+    assert app.get("download_button")
+
+
+def test_report_preserves_input_proof_and_exact_cost():
+    scenario = load_scenario(EXAMPLE)
+    repair = repair_timeline(scenario.graph, scenario.constraints, edits=scenario.repair_edits,
+                             limits=SearchLimits(max_alternatives=2), track_prefix_pruning=True)
+    metrics = WorkloadMetrics(0.001, 256, 1024)
+    report = json.loads(scenario_report(scenario, repair.initial_report, metrics,
+                                       repair=repair, configuration={"method": "branch_and_bound"}, measurement=metrics))
+    assert parse_scenario(json.dumps(report["scenario"])).repair_edits == scenario.repair_edits
+    assert report["detection"]["violations"][1]["prerequisite"] == ["ancestor", "departure"]
+    assert report["repair"]["minimum_cost"] == "2"
+    assert report["repair"]["alternatives"][0]["edits"][0]["operation"] == "prevent_travel"
