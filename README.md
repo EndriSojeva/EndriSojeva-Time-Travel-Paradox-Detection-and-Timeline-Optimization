@@ -38,6 +38,10 @@ Builder, Paradox Detection and Timeline Repair. Start from a file under
 `required_events`, for example `["e0"]`. Timeline Repair exposes separate budgets
 for edit attempts, distinct alternatives explored and alternatives returned.
 
+The **Dashboard** shows the active scenario, offers shortcuts to analysis and
+repair, and opens reference demonstrations. It also displays results and
+downloadable reports from the current scenario when those runs are available.
+
 In **Graph Builder**, use **New scenario** or **Edit a copy of this scenario**
 to open the editor. Save events, relations, trips, interventions and repair
 options as records. Enable **Use a custom repair catalog** in scenario settings
