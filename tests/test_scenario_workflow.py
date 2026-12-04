@@ -1,8 +1,10 @@
 import json
 import sys
 from pathlib import Path
+from types import ModuleType
 
 import pytest
+import scenario_editor
 from streamlit.testing.v1 import AppTest
 
 from timetravel.detection import detect_paradoxes
@@ -165,4 +167,15 @@ def test_dashboard_demo_navigation_and_results_are_scenario_specific():
     assert len(app.get("download_button")) == 1
     next(button for button in app.button if button.label == "Create a scenario").click().run()
     assert app.sidebar.radio[0].value == "Graph Builder"
+    assert any(widget.value == "Untitled scenario" for widget in app.text_input)
+
+
+def test_dashboard_can_open_with_cached_editor_without_draft_factory(monkeypatch):
+    cached = ModuleType("scenario_editor")
+    cached.show_editor = scenario_editor.show_editor
+    monkeypatch.setitem(sys.modules, "scenario_editor", cached)
+    app = AppTest.from_file(str(APP), default_timeout=60).run()
+    assert not app.exception
+    next(button for button in app.button if button.label == "Create a scenario").click().run()
+    assert not app.exception
     assert any(widget.value == "Untitled scenario" for widget in app.text_input)
