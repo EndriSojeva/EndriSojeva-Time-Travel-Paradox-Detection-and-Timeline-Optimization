@@ -91,7 +91,8 @@ def _format_axes(axis, layout):
 
 
 def draw_timeline(graph: nx.DiGraph, *, problem_nodes=(), cycle_edges=(), layout=None,
-                  protected_nodes=(), changed_nodes=(), removed_nodes=()):
+                  protected_nodes=(), changed_nodes=(), removed_nodes=(),
+                  evidence_edges=(), prerequisites=()):
     """Render the graph with distinct encodings for travel, cycles, and conflicts."""
     layout = layout if layout is not None else layout_timeline(graph)
     positions = layout.for_graph(graph)
@@ -121,6 +122,18 @@ def draw_timeline(graph: nx.DiGraph, *, problem_nodes=(), cycle_edges=(), layout
         legend.append(Line2D([], [], color="#6d28a7", linestyle="--", label="Time travel"))
     if any(witness for _, witness, _ in edge_groups):
         legend.append(Line2D([], [], color="#556680", linewidth=2.6, label="Cycle witness (thick)"))
+
+    for edges, color, style, radius, label in (
+        ([(a, b) for a, b in evidence_edges if graph.has_edge(a, b)],
+         "#bd382f", "solid", -0.18, "Selected graph relation"),
+        ([(a, b) for a, b in prerequisites if a in positions and b in positions],
+         "#1c6d60", "dotted", 0.32, "Declared prerequisite"),
+    ):
+        if edges:
+            nx.draw_networkx_edges(graph, positions, ax=axis, edgelist=edges, node_size=marker_size,
+                                   edge_color=color, style=style, width=2.4, arrows=True,
+                                   arrowstyle="-|>", arrowsize=15, connectionstyle=f"arc3,rad={radius}")
+            legend.append(Line2D([], [], color=color, linestyle=style, label=label))
 
     if graph:
         node_groups = defaultdict(list)
