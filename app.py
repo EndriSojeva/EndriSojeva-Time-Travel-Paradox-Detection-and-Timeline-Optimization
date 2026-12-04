@@ -271,6 +271,10 @@ def show_pruning(metrics, limit_reason):
         st.caption("Pruning shares describe decisions observed before the search limit.")
 
 
+REPAIR_METHODS = {"Branch and Bound": "branch_and_bound", "Greedy": "greedy", "Beam Search": "beam_search"}
+REPAIR_LABELS = {method: label for label, method in REPAIR_METHODS.items()}
+
+
 def show_repair(scenario, filename, chronological):
     graph = scenario.graph
     report, detection_metrics = scenario_detection(scenario, filename)
@@ -284,7 +288,7 @@ def show_repair(scenario, filename, chronological):
         st.success("The original timeline is consistent under the selected rules.")
 
     with st.form("repair_options"):
-        method = st.selectbox("Algorithm", ["Branch and Bound", "Greedy"])
+        method = REPAIR_METHODS[st.selectbox("Algorithm", list(REPAIR_METHODS))]
         if scenario.repair_edits is not None:
             st.caption(f"Using {len(set(scenario.repair_edits))} distinct repair options from the scenario JSON.")
         protected = st.multiselect("Protected events", list(graph), default=scenario.data.get("protected_events", []))
@@ -294,32 +298,58 @@ def show_repair(scenario, filename, chronological):
         alternatives = third.number_input("Max alternatives returned", min_value=1, max_value=10, value=3)
         explored = fourth.number_input("Max alternatives explored", min_value=0, max_value=50_000, value=5_000)
         trace = st.checkbox("Record a search tree", help="Records up to 30 decisions in Branch-and-Bound.")
+        width = st.number_input("Beam width", min_value=1, max_value=32, value=4,
+                                help="Maximum partial timelines retained per level in Beam Search.")
         submitted = st.form_submit_button("Find repairs")
-    if submitted:
-        exact = method != "Greedy"
+        compare = st.form_submit_button("Compare all three algorithms")
+    if submitted or compare:
         catalog = scenario.repair_edits
         if catalog is None:
             catalog = default_edits(graph, frozenset(protected))
         limits = SearchLimits(candidates, seconds, alternatives, explored)
-        configuration = {"method": "branch_and_bound" if exact else "greedy", "limits": asdict(limits),
-                         "protected_events": protected, "catalog": [asdict(edit) for edit in dict.fromkeys(catalog)]}
-        call = partial(
-            repair_timeline, graph, scenario.constraints, edits=catalog, protected_events=protected,
-            method=configuration["method"], limits=limits,
-            track_prefix_pruning=exact and len(set(catalog)) <= RAW_PREFIX_LIMIT,
-            trace_limit=30 if trace else 0,
-        )
-        result, repair_metrics = measure_run(call, timeout=45 + 2 * seconds)
+        runs = {}
+        for algorithm in REPAIR_METHODS.values() if compare else (method,):
+            exact = algorithm == "branch_and_bound"
+            options = {"beam_width": width} if algorithm == "beam_search" else {}
+            call = partial(
+                repair_timeline, graph, scenario.constraints, edits=catalog, protected_events=protected,
+                method=algorithm, limits=limits, track_prefix_pruning=exact and len(set(catalog)) <= RAW_PREFIX_LIMIT,
+                trace_limit=30 if trace and exact and not compare else 0, **options,
+            )
+            runs[algorithm] = measure_run(call, timeout=45 + 2 * seconds)
+        result, repair_metrics = runs[method]
+        configuration = {"method": method, "limits": asdict(limits), "protected_events": protected,
+                         "catalog": [asdict(edit) for edit in dict.fromkeys(catalog)]}
+        if method == "beam_search":
+            configuration["beam_width"] = width
         st.session_state["latest-repair"] = (filename, result, tuple(protected), repair_metrics, configuration,
                                              detection_metrics)
+        comparison = [
+            {"Algorithm": REPAIR_LABELS[algorithm], "Cost": str(run.best.total_cost) if run.best else "—",
+             "Minimum proven": run.optimality_proven, "Status": run.status.value.replace("_", " "),
+             "Edit attempts": run.metrics.candidates_explored, "Distinct timelines": run.metrics.alternatives_explored,
+             "Time (ms)": round(measurement.elapsed_seconds * 1_000, 2),
+             "Python peak (KiB)": round(measurement.peak_python_bytes / 1024, 2)
+             if measurement.peak_python_bytes is not None else None,
+             "Resident peak (MiB)": round(measurement.peak_resident_bytes / 1024**2, 2)
+             if measurement.peak_resident_bytes is not None else None}
+            for algorithm, (run, measurement) in runs.items()
+        ] if compare else []
+        st.session_state["repair-comparison"] = (filename, comparison, width)
+    compared_key, comparison, compared_width = st.session_state.get("repair-comparison", (None, [], None))
+    if compared_key == filename and comparison:
+        st.subheader("Comparison on this scenario")
+        st.caption(f"Same catalog, protections and search limits. Beam width was {compared_width}. "
+                   "Search tree recording is available for individual runs.")
+        st.dataframe(comparison, hide_index=True)
     stored_file, stored_result, used_protection, repair_metrics, configuration, _ = st.session_state.get(
         "latest-repair", (None, None, (), None, None, None))
     result = stored_result if stored_file == filename else None
     labels = {
         RepairStatus.ALREADY_CONSISTENT: "Already consistent at zero cost",
-        RepairStatus.HEURISTIC: "Valid Greedy repair. Global optimality is unproven.",
+        RepairStatus.HEURISTIC: "Valid heuristic repair. Global optimality is unproven.",
         RepairStatus.OPTIMAL: "Minimum repair cost proven for the current edit catalog",
-        RepairStatus.NO_IMPROVEMENT: "Greedy found no valid repair along its descent",
+        RepairStatus.NO_IMPROVEMENT: "The heuristic found no valid repair in the explored states",
         RepairStatus.NO_SOLUTION: "No valid repair exists in the current edit catalog",
     }
     if result is not None:
@@ -336,6 +366,8 @@ def show_repair(scenario, filename, chronological):
         columns[3].metric("Pruned", metrics.pruned)
         if configuration["method"] == "branch_and_bound":
             show_pruning(metrics, result.limit_reason)
+        elif configuration["method"] == "beam_search":
+            st.metric("Candidates dropped by beam width", metrics.beam_width_pruned)
         if result.trace:
             show_search_trace(result)
         st.download_button("Download repair report", scenario_report(
@@ -532,7 +564,7 @@ def show_dashboard(scenario, key, name):
         st.caption("Analyze this scenario to see its consistency results.")
     if repair:
         _, result, _, measurement, configuration, detection_metrics = repair
-        algorithm = "Branch-and-Bound" if configuration["method"] == "branch_and_bound" else "Greedy"
+        algorithm = REPAIR_LABELS[configuration["method"]]
         st.write(f"**{algorithm}** · {result.status.value.replace('_', ' ')}")
         alternatives, cost = st.columns(2)
         alternatives.metric("Alternatives explored", result.metrics.alternatives_explored)

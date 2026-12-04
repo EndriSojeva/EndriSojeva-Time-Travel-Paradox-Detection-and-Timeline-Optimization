@@ -179,3 +179,15 @@ def test_dashboard_can_open_with_cached_editor_without_draft_factory(monkeypatch
     next(button for button in app.button if button.label == "Create a scenario").click().run()
     assert not app.exception
     assert any(widget.value == "Untitled scenario" for widget in app.text_input)
+
+
+def test_repair_compares_three_algorithms_for_the_active_scenario():
+    app = AppTest.from_file(str(APP), default_timeout=60).run()
+    app.sidebar.radio[0].set_value("Timeline Repair").run()
+    app.selectbox[0].set_value("repair_tradeoff.json").run()
+    next(widget for widget in app.number_input if widget.label == "Max alternatives returned").set_value(1)
+    next(button for button in app.button if button.label == "Compare all three algorithms").click().run()
+    assert not app.exception
+    results = next(item.value.set_index("Algorithm") for item in app.dataframe if "Algorithm" in item.value.columns)
+    assert results["Cost"].to_dict() == {"Branch and Bound": "5", "Greedy": "6", "Beam Search": "5"}
+    assert results["Minimum proven"].to_dict() == {"Branch and Bound": True, "Greedy": False, "Beam Search": False}
