@@ -52,6 +52,10 @@ constraint evidence, alternatives, exact costs and proof status.
 
 Load `intervention_repair.json` to see a trip block an ancestor's survival.
 The detector reports both the graph edge and the declared prerequisite.
+In **Paradox Detection**, select a violation to focus its graph evidence.
+The dotted arrow marks a declared prerequisite. Enable the comparison to
+see the same timeline before and after the listed intervention effects.
+**Open Timeline Repair** keeps the active scenario.
 In Timeline Repair, the supplied catalog lets Branch-and-Bound prove that
 preventing the trip for 2 units is cheaper than cancelling it for 3.
 Custom JSON scenarios can declare ordered `interventions` and a priced

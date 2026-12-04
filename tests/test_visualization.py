@@ -73,3 +73,20 @@ def test_large_upload_is_paged_and_small_repair_displays_trace():
     trace = next(table.value for table in app.dataframe if "Lower bound" in table.value.columns)
     assert trace["Edit"].iloc[0] == "Original timeline"
     assert len(trace) <= 30
+
+
+def test_selected_prerequisite_focus_and_intervention_comparison_continue_to_repair():
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
+    app.sidebar.radio[0].set_value("Paradox Detection").run()
+    app.selectbox[0].set_value("intervention_repair.json").run()
+    next(widget for widget in app.selectbox if widget.label == "Focus on a violation").set_value(1).run()
+    assert set(app.dataframe[0].value["ID"]) == {"ancestor", "arrival", "departure"}
+    assert any("Declared prerequisite: ancestor → departure" in caption.value for caption in app.caption)
+    assert any("sets ancestor to prevented" in item.value for item in app.markdown)
+    next(widget for widget in app.checkbox if widget.label.startswith("Compare before")).set_value(True).run()
+    assert not app.exception and len(app.get("image")) == 2
+    assert any("Consistent · 0 violations" in caption.value for caption in app.caption)
+    assert any("New violations after effects" in caption.value for caption in app.caption)
+    next(button for button in app.button if button.label == "Open Timeline Repair").click().run()
+    assert app.sidebar.radio[0].value == "Timeline Repair"
+    assert app.selectbox[0].value == "intervention_repair.json"

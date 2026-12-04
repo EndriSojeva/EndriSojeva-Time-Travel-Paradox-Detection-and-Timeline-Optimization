@@ -33,11 +33,14 @@ def show_figure(figure):
         plt.close(figure)
 
 
-def show_graph(graph, report=None, *, layout, protected=(), changed=(), removed=()):
-    problems = {event for item in report.violations for event in item.event_ids} if report else set()
-    cycle_edges = {relation for cycle in report.cycles for relation in cycle.relations} if report else set()
+def show_graph(graph, report=None, *, layout, protected=(), changed=(), removed=(), violation=None):
+    violations = (violation,) if violation is not None else report.violations if report else ()
+    problems = {event for item in violations for event in item.event_ids}
+    cycle_edges = {relation for cycle in report.cycles for relation in cycle.relations} if report and not violation else set()
     figure = draw_timeline(graph, problem_nodes=problems, cycle_edges=cycle_edges, layout=layout,
-                           protected_nodes=protected, changed_nodes=changed, removed_nodes=removed)
+                           protected_nodes=protected, changed_nodes=changed, removed_nodes=removed,
+                           evidence_edges=violation.relations if violation else (),
+                           prerequisites=(violation.prerequisite,) if violation and violation.prerequisite else ())
     show_figure(figure)
 
 
@@ -150,6 +153,110 @@ def show_interventions(graph):
         rows.append({"Trip": action.id, "Event": effect.event_id, "Effect": ", ".join(changes), "Status": outcome})
     with st.expander("Intervention effects"):
         st.dataframe(rows, hide_index=True)
+
+
+def show_detection(scenario, scenario_key, chronological):
+    graph = scenario.graph
+    report, metrics = scenario_detection(scenario, scenario_key)
+    show_run_metrics("Detection", metrics)
+    if report.consistent:
+        st.success("Consistent under the selected rules")
+    else:
+        st.error("Inconsistent under the selected rules")
+
+    def focus_label(index):
+        if index is None:
+            return "All violations"
+        item = report.violations[index]
+        return f"{index + 1}. {item.rule.replace('_', ' ')} · {', '.join(item.event_ids)}"
+
+    focus = st.selectbox("Focus on a violation", [None, *range(len(report.violations))],
+                         format_func=focus_label, key=f"violation-{scenario_key}") if report.violations else None
+    violation = report.violations[focus] if focus is not None else None
+    related_effects = []
+    if violation:
+        nodes = set(violation.event_ids)
+        for effect in graph.graph.get("interventions", ()):
+            if effect.event_id in violation.event_ids:
+                trip = graph.graph["travel_actions"][effect.travel_action_id]
+                related_effects.append((effect, trip))
+                nodes.update(trip.endpoints)
+        focused = conflict_subgraph(graph, nodes)
+        shown, = graph_scope(focused, None)
+    else:
+        shown, = graph_scope(graph, report)
+    protected = scenario.data.get("protected_events", [])
+    has_effects = bool(scenario.data.get("interventions"))
+    compare = has_effects and st.checkbox("Compare before and after intervention effects")
+    baseline_report = None
+    if compare:
+        cached_key, baseline_graph, baseline_report = st.session_state.get("detection-baseline", (None, None, None))
+        if cached_key != scenario_key:
+            content = json.dumps({**scenario.data, "interventions": []})
+            baseline = parse_scenario(content)
+            baseline_graph = baseline.graph
+            baseline_report = detect_paradoxes(baseline_graph, baseline.constraints)
+            st.session_state["detection-baseline"] = (scenario_key, baseline_graph, baseline_report)
+        before = baseline_graph.subgraph(shown.nodes)
+        layout = layout_timeline(before, shown, chronological=chronological)
+        left, right = st.columns(2)
+        for panel, title, state, state_report, selected in (
+            (left, "Before effects", before, baseline_report, None),
+            (right, "After effects", shown, report, violation),
+        ):
+            with panel:
+                st.markdown(f"**{title}**")
+                status = "Consistent" if state_report.consistent else "Inconsistent"
+                st.caption(f"{status} · {len(state_report.violations)} violations in the full timeline")
+                show_graph(state, state_report, layout=layout, protected=protected, violation=selected)
+        st.caption("Both timelines include the declared trips. The comparison isolates their intervention effects.")
+    else:
+        show_graph(shown, report, layout=layout_timeline(shown, chronological=chronological),
+                   protected=protected, violation=violation)
+    show_event_details(shown)
+    show_interventions(graph)
+
+    st.subheader("Causal cycles")
+    if report.cycles:
+        for cycle in report.cycles:
+            st.write(" → ".join(cycle.event_ids))
+    else:
+        st.write("No causal cycle found.")
+    st.caption(f"{len(report.components)} strongly connected components in the full timeline")
+    st.subheader("Consistency violations")
+    if not report.violations:
+        st.write("No consistency violations found.")
+    if baseline_report is not None:
+        def identity(item):
+            return item.rule, item.event_ids, item.relations, item.prerequisite
+
+        previous = {identity(item) for item in baseline_report.violations}
+        added = [focus_label(index) for index, item in enumerate(report.violations) if identity(item) not in previous]
+        if added:
+            st.caption("New violations after effects: " + " | ".join(added))
+    if violation:
+        if related_effects:
+            st.markdown("**Recorded steps for the selected evidence**")
+            steps = []
+            for effect, trip in related_effects:
+                source, destination = trip.endpoints
+                detail = f"sets {effect.event_id} to {effect.status}" if effect.status else f"affects {effect.event_id}"
+                if effect.state_changes is not None:
+                    detail += " and replaces its state facts"
+                steps.extend((f"Trip {trip.id} goes from {source} to {destination}.",
+                              f"Its declared intervention {detail}."))
+            steps.append("The consistency rule evaluates the resulting facts.")
+            st.markdown("\n".join(f"{index}. {step}" for index, step in enumerate(steps, 1)))
+        states = [f"{event} = {graph.nodes[event]['status'] if event in graph else 'missing'}"
+                  for event in violation.event_ids]
+        st.caption("Recorded event states: " + " · ".join(states))
+        show_violation(graph, violation)
+    else:
+        for item in report.violations:
+            show_violation(graph, item)
+    st.download_button("Download detection report", scenario_report(scenario, report, metrics),
+                       "detection-report.json", "application/json")
+    st.button("Open Timeline Repair", on_click=lambda: st.session_state.update(workspace="Timeline Repair"))
 
 
 def show_pruning(metrics, limit_reason):
@@ -337,7 +444,7 @@ def show_benchmarks(section):
 st.set_page_config(page_title="Time Travel Lab", page_icon="⏳", layout="wide")
 st.sidebar.title("Time Travel Lab")
 section = st.sidebar.radio("Workspace", ["Dashboard", "Graph Builder", "Paradox Detection",
-                                        "Timeline Repair", "Algorithm Comparison", "Performance Analysis"])
+                                        "Timeline Repair", "Algorithm Comparison", "Performance Analysis"], key="workspace")
 with st.sidebar.expander("Import a custom scenario"):
     upload = st.file_uploader("Custom timeline (JSON)", type=["json"])
 edited = st.session_state.get("edited-scenario")
@@ -387,30 +494,6 @@ elif section in ("Graph Builder", "Paradox Detection", "Timeline Repair"):
         st.json(scenario.data, expanded=False)
         show_editor(scenario)
     else:
-        report, metrics = scenario_detection(scenario, scenario_key)
-        show_run_metrics("Detection", metrics)
-        shown, = graph_scope(graph, report)
-        show_graph(shown, report, layout=layout_timeline(shown, chronological=chronological),
-                   protected=scenario.data.get("protected_events", []))
-        show_event_details(shown)
-        show_interventions(graph)
-        if report.consistent:
-            st.success("Consistent under the selected rules")
-        else:
-            st.error("Inconsistent under the selected rules")
-        st.subheader("Causal cycles")
-        st.caption(f"{len(report.components)} strongly connected components")
-        if report.cycles:
-            for cycle in report.cycles:
-                st.write(" → ".join(cycle.event_ids))
-        else:
-            st.write("No causal cycle found.")
-        st.subheader("Consistency violations")
-        if not report.violations:
-            st.write("No consistency violations found.")
-        for item in report.violations:
-            show_violation(graph, item)
-        st.download_button("Download detection report", scenario_report(scenario, report, metrics),
-                           "detection-report.json", "application/json")
+        show_detection(scenario, scenario_key, chronological)
 else:
     show_benchmarks(section)
