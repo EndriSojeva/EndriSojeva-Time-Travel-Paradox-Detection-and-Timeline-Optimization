@@ -2,15 +2,47 @@ import json
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import networkx as nx
 import pytest
 from streamlit.testing.v1 import AppTest
 
 from timetravel.graph import build_graph
+from timetravel.algorithms.kosaraju import kosaraju_components
+from timetravel.algorithms.tarjan import strongly_connected_components
 from timetravel.models import Event
 from timetravel.operations import remove_event, reschedule_event
 from timetravel.visualization import draw_timeline, layout_timeline
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_kosaraju_matches_networkx_and_tarjan_on_seeded_and_deep_graphs():
+    graphs = [nx.gnp_random_graph(32, 0.08, seed=seed, directed=True) for seed in range(8)]
+    deep = nx.path_graph(5000, create_using=nx.DiGraph)
+    deep.add_edge(4999, 1)
+    deep.add_edges_from([(0, 0), (5000, 5000)])
+    for graph in [nx.DiGraph(), *graphs, deep]:
+        expected = {frozenset(group) for group in nx.strongly_connected_components(graph)}
+        assert {frozenset(group) for group in kosaraju_components(graph)} == expected
+        assert {frozenset(group) for group in strongly_connected_components(graph)} == expected
+
+
+def test_streamlit_live_comparison_and_performance_filters():
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=90).run()
+    app.sidebar.radio[0].set_value("Algorithm Comparison").run()
+    app.selectbox[0].set_value("grandfather_paradox.json").run()
+    next(button for button in app.button if button.label == "Run traversal comparison").click().run()
+    assert not app.exception
+    comparison = app.dataframe[0].value
+    assert comparison["Algorithm"].tolist() == ["DFS", "Tarjan", "Kosaraju"]
+    assert comparison["Checks passed"].all()
+    app.sidebar.radio[0].set_value("Performance Analysis").run()
+    next(widget for widget in app.multiselect if widget.label == "Algorithms").set_value(["tarjan"])
+    next(widget for widget in app.multiselect if widget.label == "Event counts").set_value([2000]).run()
+    assert not app.exception
+    filtered = app.dataframe[0].value
+    assert len(filtered) and set(filtered["algorithm"]) == {"tarjan"} and set(filtered["events"]) == {2000}
+    assert app.get("download_button")
 
 
 @pytest.mark.parametrize("chronological", [True, False])

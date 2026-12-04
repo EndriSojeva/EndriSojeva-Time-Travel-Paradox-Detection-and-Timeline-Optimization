@@ -6,6 +6,7 @@ from functools import partial
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
+from statistics import median
 from subprocess import SubprocessError
 from time import perf_counter
 
@@ -15,6 +16,9 @@ import pandas as pd
 import streamlit as st
 
 import scenario_editor
+from timetravel.algorithms.dfs import find_cycle
+from timetravel.algorithms.kosaraju import kosaraju_components
+from timetravel.algorithms.tarjan import strongly_connected_components
 from timetravel.detection import detect_paradoxes
 from timetravel.measurement import WorkloadMetrics, measure_workload
 from timetravel.operations import TravelStatus
@@ -427,6 +431,45 @@ def show_search_trace(result):
         ], hide_index=True)
 
 
+def show_live_comparison(upload, edited, use_edited):
+    st.subheader("Live traversal comparison")
+    try:
+        scenario, key, name = select_scenario(upload, edited, use_edited, show_picker=True)
+    except (ValueError, OSError, RecursionError) as error:
+        st.error(f"Cannot load timeline: {error}")
+        return
+    graph = scenario.graph
+    st.caption(f"{name} · {len(graph)} events · {graph.number_of_edges()} relations")
+    st.caption("DFS returns one cycle witness. Tarjan and Kosaraju return the full SCC partition.")
+    if st.button("Run traversal comparison"):
+        reference = {frozenset(component) for component in nx.strongly_connected_components(graph)}
+        cyclic = any(len(component) > 1 for component in reference) or bool(nx.number_of_selfloops(graph))
+        rows = []
+        for label, algorithm in (("DFS", find_cycle), ("Tarjan", strongly_connected_components),
+                                 ("Kosaraju", kosaraju_components)):
+            trials = [measure_run(partial(algorithm, graph), timeout=60) for _ in range(3)]
+            if label == "DFS":
+                correct = all((result is not None) == cyclic and (result is None or (
+                    result[0] == result[-1] and all(graph.has_edge(a, b) for a, b in zip(result, result[1:]))))
+                    for result, _ in trials)
+            else:
+                correct = all({frozenset(component) for component in result} == reference for result, _ in trials)
+            measurements = [metric for _, metric in trials]
+            python_peaks = [metric.peak_python_bytes for metric in measurements if metric.peak_python_bytes is not None]
+            resident_peaks = [metric.peak_resident_bytes for metric in measurements if metric.peak_resident_bytes is not None]
+            rows.append({"Algorithm": label, "Median time (ms)": median(m.elapsed_seconds for m in measurements) * 1000,
+                         "Median Python peak (KiB)": median(python_peaks) / 1024 if python_peaks else None,
+                         "Median resident peak (MiB)": median(resident_peaks) / 1024**2 if resident_peaks else None,
+                         "Checks passed": correct, "Trials": len(trials)})
+        st.session_state["live-traversal-comparison"] = key, rows
+    stored_key, rows = st.session_state.get("live-traversal-comparison", (None, []))
+    if stored_key == key and rows:
+        st.dataframe(rows, hide_index=True)
+        st.download_button("Download traversal comparison", pd.DataFrame(rows).to_csv(index=False),
+                           "traversal-comparison.csv", "text/csv")
+    st.button("Compare repair methods", on_click=lambda: st.session_state.update(workspace="Timeline Repair"))
+
+
 def show_benchmarks(section):
     reference = Path(__file__).parent / "results" / "reference"
     if not (reference / "summary.csv").is_file():
@@ -461,15 +504,38 @@ def show_benchmarks(section):
         st.image(str(reference / "figures" / "repair_costs.png"))
         st.caption("A missing cost indicates that no feasible result was returned. A capped search does not prove optimality.")
     else:
-        st.image(str(reference / "figures" / "detection_scaling.png"))
-        st.image(str(reference / "figures" / "repair_search.png"))
-        optimization = reference / "figures" / "optimization_comparison.png"
-        if optimization.is_file():
-            st.image(str(optimization))
-        columns = ["scenario", "algorithm", "events", "relations", "correct_trials", "runtime_ms", *memory_columns]
-        columns.extend(name for name in ("correctly_detected_paradoxes_median", "false_positive_paradoxes_median",
-                                         "missed_paradoxes_median") if name in data)
-        st.dataframe(data[data["suite"] == "detection"][columns], hide_index=True)
+        suite = st.selectbox("Benchmark suite", ["detection", "repair"], format_func=str.title)
+        subset = data[data["suite"] == suite]
+        methods = sorted(subset["algorithm"].unique())
+        sizes = sorted(subset["events"].unique())
+        left, right = st.columns(2)
+        algorithms = left.multiselect("Algorithms", methods, default=methods, key=f"perf-methods-{suite}")
+        events = right.multiselect("Event counts", sizes, default=sizes, key=f"perf-sizes-{suite}")
+        filtered = subset[subset["algorithm"].isin(algorithms) & subset["events"].isin(events)]
+        if filtered.empty:
+            st.info("Select at least one algorithm and event count.")
+        else:
+            measurements = {"Runtime (ms)": "runtime_ms", "Python peak (KiB)": "peak_python_kib"}
+            if "peak_resident_mib" in memory_columns:
+                measurements["Resident peak (MiB)"] = "peak_resident_mib"
+            metric = st.selectbox("Chart metric", list(measurements))
+            chart = filtered.rename(columns={measurements[metric]: metric})
+            st.scatter_chart(chart, x="events", y=metric, color="algorithm")
+            columns = ["scenario", "algorithm", "events", "relations", "runtime_ms", *memory_columns]
+            details = ("correct_trials", "correctly_detected_paradoxes_median", "false_positive_paradoxes_median",
+                       "missed_paradoxes_median") if suite == "detection" else (
+                           "cost_median", "proven_trials", "candidates_explored_median",
+                           "alternatives_explored_median", "statuses")
+            columns.extend(column for column in details if column in filtered)
+            shown = filtered[columns]
+            st.dataframe(shown, hide_index=True)
+            st.download_button("Download filtered results", shown.to_csv(index=False),
+                               f"{suite}-performance.csv", "text/csv")
+        with st.expander("Published reference figures"):
+            for name in ("detection_scaling", "repair_search", "optimization_comparison"):
+                path = reference / "figures" / f"{name}.png"
+                if path.is_file():
+                    st.image(str(path))
     st.caption("Python peak shows allocations during a traced replay in KiB. "
                "Resident peak, when available, shows the isolated worker high-water mark in MiB, including startup and input.")
 
@@ -622,4 +688,7 @@ if section in ("Dashboard", "Graph Builder", "Paradox Detection", "Timeline Repa
     else:
         show_detection(scenario, scenario_key, chronological)
 else:
+    if section == "Algorithm Comparison":
+        show_live_comparison(upload, edited, use_edited)
+        st.subheader("Published reference measurements")
     show_benchmarks(section)

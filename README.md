@@ -48,6 +48,13 @@ The **Dashboard** shows the active scenario, offers shortcuts to analysis and
 repair, and opens reference demonstrations. It also displays results and
 downloadable reports from the current scenario when those runs are available.
 
+In **Algorithm Comparison**, run DFS, Tarjan and iterative Kosaraju on the
+same scenario. The three-run medians report elapsed time and memory. Both SCC
+algorithms are checked against NetworkX, while DFS is checked for cycle
+presence and a valid witness. Use **Performance Analysis** to filter and
+download the published benchmark by workload, algorithm and event count.
+The published reference and live measurements are displayed separately.
+
 In **Graph Builder**, use **New scenario** or **Edit a copy of this scenario**
 to open the editor. Save events, relations, trips, interventions and repair
 options as records. Enable **Use a custom repair catalog** in scenario settings
