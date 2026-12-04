@@ -14,7 +14,7 @@ import networkx as nx
 import pandas as pd
 import streamlit as st
 
-from scenario_editor import new_scenario_draft, show_editor
+import scenario_editor
 from timetravel.detection import detect_paradoxes
 from timetravel.measurement import WorkloadMetrics, measure_workload
 from timetravel.operations import TravelStatus
@@ -473,7 +473,11 @@ def open_demo(filename):
 def start_draft():
     st.session_state["workspace"] = "Graph Builder"
     if "scenario-draft" not in st.session_state:
-        st.session_state["scenario-draft"] = new_scenario_draft()
+        # Streamlit can rerun app.py while an older editor module stays loaded.
+        factory = getattr(scenario_editor, "new_scenario_draft", None)
+        st.session_state["scenario-draft"] = factory() if factory else {
+            "schema_version": 1, "description": "Untitled scenario", "events": [], "relations": [],
+        }
         st.session_state["editor-revision"] = 1
 
 
@@ -561,7 +565,7 @@ if section in ("Dashboard", "Graph Builder", "Paradox Detection", "Timeline Repa
     except (ValueError, OSError, RecursionError) as error:
         st.error(f"Cannot load timeline: {error}")
         if section == "Graph Builder":
-            show_editor(None)
+            scenario_editor.show_editor(None)
         elif section == "Dashboard":
             show_dashboard(None, None, None)
         st.stop()
@@ -582,7 +586,7 @@ if section in ("Dashboard", "Graph Builder", "Paradox Detection", "Timeline Repa
         show_event_details(shown)
         show_interventions(graph)
         st.json(scenario.data, expanded=False)
-        show_editor(scenario)
+        scenario_editor.show_editor(scenario)
     else:
         show_detection(scenario, scenario_key, chronological)
 else:
