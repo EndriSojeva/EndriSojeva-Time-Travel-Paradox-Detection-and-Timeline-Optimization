@@ -14,7 +14,7 @@ import networkx as nx
 import pandas as pd
 import streamlit as st
 
-from scenario_editor import show_editor
+from scenario_editor import new_scenario_draft, show_editor
 from timetravel.detection import detect_paradoxes
 from timetravel.measurement import WorkloadMetrics, measure_workload
 from timetravel.operations import TravelStatus
@@ -310,9 +310,10 @@ def show_repair(scenario, filename, chronological):
             trace_limit=30 if trace else 0,
         )
         result, repair_metrics = measure_run(call, timeout=45 + 2 * seconds)
-        st.session_state["scenario-repair-run"] = (filename, result, tuple(protected), repair_metrics, configuration)
-    stored_file, stored_result, used_protection, repair_metrics, configuration = st.session_state.get(
-        "scenario-repair-run", (None, None, (), None, None))
+        st.session_state["latest-repair"] = (filename, result, tuple(protected), repair_metrics, configuration,
+                                             detection_metrics)
+    stored_file, stored_result, used_protection, repair_metrics, configuration, _ = st.session_state.get(
+        "latest-repair", (None, None, (), None, None, None))
     result = stored_result if stored_file == filename else None
     labels = {
         RepairStatus.ALREADY_CONSISTENT: "Already consistent at zero cost",
@@ -441,42 +442,131 @@ def show_benchmarks(section):
                "Resident peak, when available, shows the isolated worker high-water mark in MiB, including startup and input.")
 
 
+def select_scenario(upload, edited, use_edited, *, show_picker):
+    if use_edited:
+        content, name = edited, "Edited scenario"
+    elif upload is not None:
+        content, name = upload.getvalue(), upload.name
+    else:
+        examples = Path(__file__).parent / "data" / "examples"
+        names = sorted(path.name for path in examples.glob("*.json"))
+        if not names:
+            raise ValueError("No example scenarios are available")
+        current = st.session_state.get("selected-example")
+        name = current if current in names else names[0]
+        if show_picker:
+            if "example-widget" not in st.session_state:
+                st.session_state["example-widget"] = name
+            name = st.selectbox("Illustrative scenario", names, key="example-widget")
+            st.session_state["selected-example"] = name
+        content = (examples / name).read_bytes()
+    return parse_scenario(content), sha256(content).hexdigest(), name
+
+
+def open_demo(filename):
+    st.session_state.update(workspace="Paradox Detection", **{
+        "selected-example": filename, "example-widget": filename, "use-edited-scenario": False,
+        "upload-revision": st.session_state.get("upload-revision", 0) + 1,
+    })
+
+
+def start_draft():
+    st.session_state["workspace"] = "Graph Builder"
+    if "scenario-draft" not in st.session_state:
+        st.session_state["scenario-draft"] = new_scenario_draft()
+        st.session_state["editor-revision"] = 1
+
+
+def show_dashboard(scenario, key, name):
+    if scenario:
+        st.subheader(f"Active scenario · {name}")
+        st.write(scenario.description)
+        graph = scenario.graph
+        events, relations, travel = st.columns(3)
+        events.metric("Events", len(graph))
+        relations.metric("Relations", graph.number_of_edges())
+        travel.metric("Trip records", len(graph.graph.get("travel_actions", {})) +
+                      sum(data.get("kind") == "time_travel" and not data.get("travel_action_id")
+                          for _, _, data in graph.edges(data=True)))
+
+    create, analyze, repair_button = st.columns(3)
+    create.button("Continue scenario draft" if "scenario-draft" in st.session_state else "Create a scenario",
+                  on_click=start_draft)
+    analyze.button("Analyze active scenario", disabled=scenario is None,
+                   on_click=lambda: st.session_state.update(workspace="Paradox Detection"))
+    repair_button.button("Repair active scenario", disabled=scenario is None,
+                         on_click=lambda: st.session_state.update(workspace="Timeline Repair"))
+
+    st.subheader("Demonstration scenarios")
+    for panel, (title, filename, description) in zip(st.columns(3), (
+        ("Grandfather Paradox", "grandfather_paradox.json", "Inspect the conflict between birth and ancestry."),
+        ("Consistent Loop", "consistent_loop.json", "Follow a cycle that satisfies the declared rules."),
+        ("Repair Trade-off", "repair_tradeoff.json", "Compare Greedy and Branch-and-Bound costs."),
+    ), strict=True):
+        with panel:
+            st.button(title, on_click=open_demo, args=(filename,))
+            st.caption(description)
+
+    if scenario is None:
+        return
+    current_key, detection = st.session_state.get("measured-detection", (None, None))
+    saved = st.session_state.get("latest-repair")
+    repair = saved if saved and saved[0] == key else None
+    if current_key != key and repair:
+        _, result, _, _, _, detection_metrics = repair
+        detection = result.initial_report, detection_metrics
+        current_key = key
+    st.subheader("Latest results for this scenario")
+    if current_key == key and detection:
+        report, metrics = detection
+        cycles, violations = st.columns(2)
+        cycles.metric("Cycle witnesses", len(report.cycles))
+        violations.metric("Violations", len(report.violations))
+        st.download_button("Download detection report", scenario_report(scenario, report, metrics),
+                           "detection-report.json", "application/json")
+    else:
+        st.caption("Analyze this scenario to see its consistency results.")
+    if repair:
+        _, result, _, measurement, configuration, detection_metrics = repair
+        algorithm = "Branch-and-Bound" if configuration["method"] == "branch_and_bound" else "Greedy"
+        st.write(f"**{algorithm}** · {result.status.value.replace('_', ' ')}")
+        alternatives, cost = st.columns(2)
+        alternatives.metric("Alternatives explored", result.metrics.alternatives_explored)
+        cost.metric("Best repair cost", str(result.best.total_cost) if result.best else "—")
+        if result.best:
+            st.caption("Minimum cost proven." if result.optimality_proven else "Minimum cost remains unproven.")
+        st.download_button("Download repair report", scenario_report(
+            scenario, result.initial_report, detection_metrics, repair=result,
+            configuration=configuration, measurement=measurement), "repair-report.json", "application/json")
+
+
 st.set_page_config(page_title="Time Travel Lab", page_icon="⏳", layout="wide")
 st.sidebar.title("Time Travel Lab")
 section = st.sidebar.radio("Workspace", ["Dashboard", "Graph Builder", "Paradox Detection",
                                         "Timeline Repair", "Algorithm Comparison", "Performance Analysis"], key="workspace")
 with st.sidebar.expander("Import a custom scenario"):
-    upload = st.file_uploader("Custom timeline (JSON)", type=["json"])
+    upload = st.file_uploader("Custom timeline (JSON)", type=["json"],
+                              key=f"scenario-upload-{st.session_state.get('upload-revision', 0)}")
 edited = st.session_state.get("edited-scenario")
 use_edited = edited is not None and st.sidebar.checkbox("Use edited scenario", key="use-edited-scenario")
 st.title(section)
 st.caption("Endri Sojeva · Time Travel Paradox Detection and Timeline Optimization")
-if section == "Dashboard":
-    st.info("Build a causal graph, check its consistency and compare repair strategies.")
-    st.markdown("Explore directed causal graphs in **Graph Builder**. A causal cycle alone does not establish a logical paradox.")
-elif section in ("Graph Builder", "Paradox Detection", "Timeline Repair"):
-    examples = Path(__file__).parent / "data" / "examples"
+if section in ("Dashboard", "Graph Builder", "Paradox Detection", "Timeline Repair"):
     try:
+        scenario, scenario_key, name = select_scenario(upload, edited, use_edited, show_picker=section != "Dashboard")
         if use_edited:
-            content = edited
             st.caption("Using the saved editor scenario.")
-        elif upload is None:
-            names = sorted(p.name for p in examples.glob("*.json"))
-            current = st.session_state.get("selected-example")
-            if "example-widget" not in st.session_state:
-                st.session_state["example-widget"] = current if current in names else names[0]
-            selected = st.selectbox("Illustrative scenario", names, key="example-widget")
-            st.session_state["selected-example"] = selected
-            content = (examples / selected).read_bytes()
-        else:
-            content = upload.getvalue()
-            st.caption(f"Uploaded timeline: {upload.name}")
-        scenario = parse_scenario(content)
-        scenario_key = sha256(content).hexdigest()
+        elif upload is not None:
+            st.caption(f"Uploaded timeline: {name}")
     except (ValueError, OSError, RecursionError) as error:
         st.error(f"Cannot load timeline: {error}")
         if section == "Graph Builder":
             show_editor(None)
+        elif section == "Dashboard":
+            show_dashboard(None, None, None)
+        st.stop()
+    if section == "Dashboard":
+        show_dashboard(scenario, scenario_key, name)
         st.stop()
     graph = scenario.graph
     st.write(scenario.description)

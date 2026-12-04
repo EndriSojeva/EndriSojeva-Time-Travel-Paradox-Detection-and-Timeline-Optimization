@@ -144,3 +144,25 @@ def test_report_preserves_input_proof_and_exact_cost():
     assert report["detection"]["violations"][1]["prerequisite"] == ["ancestor", "departure"]
     assert report["repair"]["minimum_cost"] == "2"
     assert report["repair"]["alternatives"][0]["edits"][0]["operation"] == "prevent_travel"
+
+
+def test_dashboard_demo_navigation_and_results_are_scenario_specific():
+    app = AppTest.from_file(str(APP), default_timeout=60).run()
+    app.file_uploader[0].set_value(("intervention.json", EXAMPLE.read_bytes(), "application/json")).run()
+    next(button for button in app.button if button.label == "Repair active scenario").click().run()
+    next(button for button in app.button if button.label == "Find repairs").click().run()
+    app.sidebar.radio[0].set_value("Dashboard").run()
+    assert not app.exception
+    assert any("intervention.json" in heading.value for heading in app.subheader)
+    assert next(metric.value for metric in app.metric if metric.label == "Best repair cost") == "2"
+    assert len(app.get("download_button")) == 2
+    next(button for button in app.button if button.label == "Consistent Loop").click().run()
+    assert app.sidebar.radio[0].value == "Paradox Detection"
+    assert app.selectbox[0].value == "consistent_loop.json"
+    app.sidebar.radio[0].set_value("Dashboard").run()
+    assert not app.exception
+    assert not any(metric.label == "Best repair cost" for metric in app.metric)
+    assert len(app.get("download_button")) == 1
+    next(button for button in app.button if button.label == "Create a scenario").click().run()
+    assert app.sidebar.radio[0].value == "Graph Builder"
+    assert any(widget.value == "Untitled scenario" for widget in app.text_input)

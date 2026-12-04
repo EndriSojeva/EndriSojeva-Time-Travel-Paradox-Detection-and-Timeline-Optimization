@@ -113,11 +113,15 @@ def save_draft(draft):
     st.rerun()
 
 
+def new_scenario_draft():
+    return {"schema_version": 1, "description": "Untitled scenario", "events": [], "relations": []}
+
+
 def show_editor(scenario):
     st.subheader("Scenario editor")
     left, right = st.columns(2)
     if left.button("New scenario"):
-        save_draft({"schema_version": 1, "description": "Untitled scenario", "events": [], "relations": []})
+        save_draft(new_scenario_draft())
     if scenario is not None and right.button("Edit a copy of this scenario"):
         save_draft(deepcopy(scenario.data))
     draft = st.session_state.get("scenario-draft")
