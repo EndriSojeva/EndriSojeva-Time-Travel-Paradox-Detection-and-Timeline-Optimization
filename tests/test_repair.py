@@ -17,6 +17,30 @@ from timetravel.scenarios import load_scenario
 EXAMPLES = Path(__file__).resolve().parents[1] / "data" / "examples"
 
 
+def test_beam_finds_tradeoff_repair_without_claiming_optimality():
+    scenario = load_scenario(EXAMPLES / "repair_tradeoff.json")
+    original = deepcopy(scenario.graph)
+    result = repair_timeline(scenario.graph, scenario.constraints, method="beam_search",
+                             beam_width=4, limits=SearchLimits(max_alternatives=1))
+    assert result.status == RepairStatus.HEURISTIC
+    assert not result.optimality_proven
+    assert result.best.total_cost == brute_force(scenario.graph, default_edits(scenario.graph),
+                                                scenario.constraints) == 5
+    assert detect_paradoxes(result.best.graph, scenario.constraints).consistent
+    assert result.metrics.beam_width_pruned > 0
+    assert nx.utils.graphs_equal(original, scenario.graph)
+
+
+def test_beam_respects_attempt_and_alternative_budgets():
+    scenario = load_scenario(EXAMPLES / "repair_tradeoff.json")
+    for limits, reason in ((SearchLimits(max_candidates=1), "candidates"),
+                           (SearchLimits(max_explored_alternatives=0), "explored alternatives"),
+                           (SearchLimits(max_seconds=0), "time")):
+        result = repair_timeline(scenario.graph, scenario.constraints, method="beam_search", limits=limits)
+        assert result.status == RepairStatus.LIMIT_REACHED and result.limit_reason == reason
+        assert not result.optimality_proven
+
+
 def beacon(event_id, value, cost=1):
     return Event(event_id, event_id, 1900, entities=("beacon",), modification_cost=cost,
                  state_changes=(StateChange("beacon", "power", value),))

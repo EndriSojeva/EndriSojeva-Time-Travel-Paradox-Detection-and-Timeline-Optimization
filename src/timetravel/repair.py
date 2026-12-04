@@ -160,6 +160,7 @@ class SearchMetrics:
     alternatives_explored: int = 0
     terminal_discarded: int = 0
     raw_prefix_space: int | None = None
+    beam_width_pruned: int = 0
 
     @property
     def exact_prefix_discard_share_pct(self) -> float | None:
@@ -313,13 +314,16 @@ def repair_timeline(graph: nx.DiGraph, constraints: Sequence[TimelineConstraint]
                     *, edits: Sequence[RepairEdit] | None = None, protected_events: Sequence[str] = (),
                     method: str = "branch_and_bound", limits: SearchLimits = SearchLimits(),
                     use_greedy_bound: bool = True, track_prefix_pruning: bool = False,
-                    trace_limit: int = 0) -> RepairResult:
+                    trace_limit: int = 0, beam_width: int = 4) -> RepairResult:
     """Search single-use edits and keep up to K distinct, validated timelines."""
     from .algorithms.branch_bound import branch_and_bound
     from .algorithms.greedy import greedy
+    from .algorithms.beam import beam_search
 
-    if method not in ("greedy", "branch_and_bound"):
+    if method not in ("greedy", "branch_and_bound", "beam_search"):
         raise ValueError(f"Unknown repair method: {method}")
+    if method == "beam_search" and (type(beam_width) is not int or beam_width < 1):
+        raise ValueError("Beam width must be a positive integer")
     if type(trace_limit) is not int or not 0 <= trace_limit <= 100:
         raise ValueError("Search trace limit must be an integer between 0 and 100")
     trace = TraceRecorder(trace_limit) if trace_limit and method == "branch_and_bound" else None
@@ -347,6 +351,9 @@ def repair_timeline(graph: nx.DiGraph, constraints: Sequence[TimelineConstraint]
         best = greedy(context, original)
         states = () if best is None else (best,)
         status = RepairStatus.HEURISTIC if best is not None else RepairStatus.NO_IMPROVEMENT
+    elif method == "beam_search":
+        states = beam_search(context, original, beam_width)
+        status = RepairStatus.HEURISTIC if states else RepairStatus.NO_IMPROVEMENT
     else:
         states = branch_and_bound(context, original, use_greedy_bound)
         status = RepairStatus.OPTIMAL if states else RepairStatus.NO_SOLUTION

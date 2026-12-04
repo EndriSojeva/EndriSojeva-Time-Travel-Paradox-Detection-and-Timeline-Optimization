@@ -38,6 +38,12 @@ Builder, Paradox Detection and Timeline Repair. Start from a file under
 `required_events`, for example `["e0"]`. Timeline Repair exposes separate budgets
 for edit attempts, distinct alternatives explored and alternatives returned.
 
+**Timeline Repair** offers Greedy, Branch-and-Bound, and Beam Search.
+Beam Search retains a configurable number of candidate states per edit depth,
+prioritizing fewer violations and lower accumulated cost. Its answer is
+heuristic. Use **Compare all three algorithms** to compare results and measured
+resources for the same scenario, catalog, protections, and limits.
+
 The **Dashboard** shows the active scenario, offers shortcuts to analysis and
 repair, and opens reference demonstrations. It also displays results and
 downloadable reports from the current scenario when those runs are available.
