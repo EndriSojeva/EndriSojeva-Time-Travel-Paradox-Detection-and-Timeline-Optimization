@@ -3,6 +3,7 @@
 import argparse
 import json
 from dataclasses import asdict, dataclass
+from itertools import chain
 from pathlib import Path
 from random import Random
 
@@ -82,6 +83,40 @@ def generate_scenario(spec: ScenarioSpec) -> GeneratedScenario:
     return GeneratedScenario(graph, protected, tuple(f"e{i}" for i in range(2 * spec.conflicts)),
                              None if spec.random_back_edges else spec.trips, spec.conflicts,
                              tuple(events), tuple(relations), tuple(travel))
+
+
+def generate_sparse_timeline(size: int):
+    """Build a linear-size graph with separated cyclic regions and known conflicts."""
+    starts = range(0, size - 8, max(12, size // 8))
+    pairs = {event: start for start in starts for event in (start, start + 1)}
+
+    def event(index):
+        if index not in pairs:
+            return Event(f"e{index}", f"Event {index}", index)
+        start = pairs[index]
+        entity = f"signal-{start}"
+        value = "on" if index == start else "off"
+        return Event(f"e{index}", f"Event {index}", start, entities=(entity,),
+                     state_changes=(StateChange(entity, "mode", value),))
+
+    steps = (1, 2, 5)
+    forward = (CausalRelation(f"e{index}", f"e{index + step}") for step in steps for index in range(size - step))
+    backward = (CausalRelation(f"e{start + 8}", f"e{start + 3}") for start in starts)
+    graph = build_graph(map(event, range(size)), chain(forward, backward))
+    truth = [("exclusive_state", tuple(sorted((f"e{start}", f"e{start + 1}"))), ()) for start in starts]
+    return graph, len(starts), truth
+
+
+def generate_overlapping_conflicts(size: int):
+    """Each event participates in both adjacent conflicts in an even ring."""
+    if size < 4 or size % 2:
+        raise ValueError("The conflict ring requires an even size of at least four")
+    events = []
+    for index in range(size):
+        assertions = (StateChange("signal", f"pair-{index}", "on"),
+                      StateChange("signal", f"pair-{(index - 1) % size}", "off"))
+        events.append(Event(f"e{index}", f"Event {index}", 0, entities=("signal",), state_changes=assertions))
+    return build_graph(events, [])
 
 
 def main():

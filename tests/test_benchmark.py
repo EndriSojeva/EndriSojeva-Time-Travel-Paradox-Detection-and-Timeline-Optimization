@@ -110,6 +110,20 @@ def test_smoke_benchmark_exports_reconcilable_raw_rows_and_figures(tmp_path):
         assert (tmp_path / "figures" / f"{name}.png").read_bytes().startswith(b"\x89PNG")
 
 
+def test_scaling_profile_checks_planted_cycles_and_known_overlapping_repairs(tmp_path, monkeypatch):
+    monkeypatch.setattr("experiments.benchmark.SCALING_SIZES", (48,))
+    monkeypatch.setattr("experiments.benchmark.OVERLAP_SIZES", (6,))
+    raw, _ = run_benchmark(tmp_path, profile="scaling", repetitions=1, source_sha="b" * 40)
+    detection = raw[raw.suite == "detection"]
+    assert detection.truth_match.all() and detection.events.eq(48).all()
+    detector = detection[detection.algorithm == "detector"].iloc[0]
+    assert detector.cyclic_components == detector.correctly_detected_paradoxes == 4
+    assert detector.false_positive_paradoxes == detector.missed_paradoxes == 0
+    exact = raw[(raw.scenario == "conflict-ring-6") & (raw.algorithm == "branch_and_bound")].iloc[0]
+    assert exact.minimum_cost_proven and exact.cost_exact == exact.known_minimum_cost == "3"
+    assert exact.repair_valid
+
+
 @pytest.mark.parametrize("filename", ["04_Algorithm_Comparison.ipynb", "05_Performance_Analysis.ipynb"])
 def test_benchmark_notebook_runs_with_smoke_profile(filename, monkeypatch, tmp_path):
     monkeypatch.setenv("TIMETRAVEL_BENCHMARK_PROFILE", "smoke")

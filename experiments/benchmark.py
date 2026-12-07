@@ -5,6 +5,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import subprocess
 import tracemalloc
 from collections import Counter
@@ -26,12 +27,15 @@ from timetravel.detection import detect_paradoxes
 from timetravel.repair import EditKind, RepairEdit, SearchLimits, default_edits, repair_timeline
 from timetravel.scenarios import load_scenario
 
-from .generate_scenarios import ScenarioSpec, generate_scenario
+from .generate_scenarios import ScenarioSpec, generate_overlapping_conflicts, generate_scenario, generate_sparse_timeline
 from .process_memory import measure_peak
 
 ALGORITHM_LABELS = {"dfs": "DFS", "tarjan": "Tarjan", "detector": "Detector",
                     "greedy": "Greedy", "branch_and_bound": "Branch-and-Bound"}
 ALGORITHM_COLORS = dict(zip(ALGORITHM_LABELS, ("#196096", "#956021", "#704298", "#956021", "#196096"), strict=True))
+PROFILES = ("full", "comparison", "smoke", "scaling")
+SCALING_SIZES = (2_000, 10_000, 50_000, 100_000)
+OVERLAP_SIZES = (6, 10, 14)
 
 
 def _samples(functions, repetitions, process_memory):
@@ -121,6 +125,11 @@ def score_violations(violations, expected):
 
 
 def _detection_workloads(profile, examples):
+    if profile == "scaling":
+        for size in SCALING_SIZES:
+            graph, cycles, truth = generate_sparse_timeline(size)
+            yield f"sparse-{size}", "sparse-planted", graph, None, None, None, {"size": size}, cycles, truth
+        return
     for name, family, spec in _detection_cases(profile):
         scenario = generate_scenario(spec)
         truth = [("exclusive_state", tuple(sorted((f"e{i}", f"e{i+1}"))), ())
@@ -155,6 +164,8 @@ def _detection_rows(profile, repetitions, examples, process_memory):
                            and result.consistent == (not truth))
             if result != replay:
                 raise AssertionError(f"Detection result changed between replays: {name}/{method}")
+            if profile == "scaling" and not correct:
+                raise AssertionError(f"Scaling detection disagrees with the reference: {name}/{method}")
             yield {"suite": "detection", "scenario": name, "family": family, "algorithm": method,
                    **_graph_fields(graph), "seed": seed, "edge_probability": probability,
                    "scenario_parameters": json.dumps(parameters), "trial": trial, "runtime_seconds": elapsed,
@@ -165,6 +176,18 @@ def _detection_rows(profile, repetitions, examples, process_memory):
 
 def _repair_cases(profile, examples):
     standard = SearchLimits(4_000, 8.0, 1)
+    if profile == "scaling":
+        limits = SearchLimits(800, 20, 1)
+        for name, known in (("repair_tradeoff", 5), ("overlapping_trips", 2)):
+            scenario = load_scenario(examples / f"{name}.json")
+            catalog = default_edits(scenario.graph) if scenario.repair_edits is None else scenario.repair_edits
+            yield name, "fixture", scenario.graph, scenario.constraints, catalog, (), limits, {"known_minimum": known}
+        for size in OVERLAP_SIZES:
+            graph = generate_overlapping_conflicts(size)
+            yield f"conflict-ring-{size}", "conflict-ring", graph, None, default_edits(graph), (), limits, {
+                "size": size, "known_minimum": size // 2,
+            }
+        return
     for name, fixture, protected, limits in (
         ("repair_tradeoff", "repair_tradeoff", (), standard),
         ("grandfather", "grandfather_paradox", (), standard),
@@ -191,6 +214,9 @@ def _repair_rows(profile, repetitions, examples, process_memory):
         initial = detect_paradoxes(graph, rules)
         has_oracle = len(edits) <= 6
         oracle, oracle_attempts = exhaustive_oracle(graph, rules, edits, protected) if has_oracle else (None, None)
+        known = parameters.get("known_minimum", oracle)
+        if has_oracle and oracle != known:
+            raise AssertionError(f"Declared minimum disagrees with exhaustive search: {name}")
         tiny = len(edits) <= 8
         functions = {method: partial(repair_timeline,
             graph, rules, edits=edits, protected_events=protected, method=method,
@@ -199,12 +225,14 @@ def _repair_rows(profile, repetitions, examples, process_memory):
         for method, trial, result, replay, elapsed, peak, resident in _samples(functions, repetitions, process_memory):
             valid = result.best is None or detect_paradoxes(result.best.graph, rules).consistent
             cost = result.best.total_cost if result.best else None
-            lower = result.cost_lower_bound
-            if not valid or (has_oracle and result.minimum_cost_proven and cost != oracle):
+            # The pinned baseline predates numeric certificates.
+            lower = getattr(result, "cost_lower_bound", None)
+            proven = getattr(result, "minimum_cost_proven", result.optimality_proven)
+            if not valid or ((has_oracle or known is not None) and proven and cost != known):
                 raise AssertionError(f"Invalid or mismatched repair: {name}/{method}")
-            if oracle is not None and ((lower is not None and lower > oracle) or (cost is not None and cost < oracle)):
-                raise AssertionError(f"Repair cost bounds exclude the exhaustive optimum: {name}/{method}")
-            if has_oracle and result.status == "no_solution" and oracle is not None:
+            if known is not None and ((lower is not None and lower > known) or (cost is not None and cost < known)):
+                raise AssertionError(f"Repair cost bounds exclude the known optimum: {name}/{method}")
+            if result.status == "no_solution" and known is not None:
                 raise AssertionError(f"Missed feasible repair: {name}")
             stats = result.metrics
             cuts = stats.bound_pruned + stats.dominance_pruned
@@ -217,7 +245,8 @@ def _repair_rows(profile, repetitions, examples, process_memory):
                    "cyclic_components": len(initial.cyclic_components), "contradictions": len(initial.violations),
                    "cost": float(cost) if cost is not None else None, "cost_exact": str(cost) if cost is not None else None,
                    "optimality_proven": result.optimality_proven, "status": result.status.value,
-                   "minimum_cost_proven": result.minimum_cost_proven,
+                   "minimum_cost_proven": proven,
+                   "known_minimum_cost": str(known) if known is not None else None,
                    "cost_lower_bound": str(lower) if lower is not None else None,
                    "cost_upper_bound": str(cost) if cost is not None else None,
                    "limit_reason": result.limit_reason, "memory_replay_status": replay.status.value,
@@ -253,6 +282,8 @@ def summarize(frame):
         row["trials"] = len(group)
         row["correct_trials"] = int(group["truth_match"].eq(True).sum()) if row["suite"] == "detection" else None
         row["proven_trials"] = int(group["optimality_proven"].eq(True).sum()) if row["suite"] == "repair" else None
+        row["certified_minimum_trials"] = (int(group["minimum_cost_proven"].eq(True).sum())
+                                           if row["suite"] == "repair" else None)
         row["statuses"] = json.dumps(dict(Counter(group["status"].dropna())))
         for metric in numeric:
             sample = group[metric].dropna()
@@ -268,7 +299,8 @@ def _save(fig, path):
 
 
 def write_figures(frame, summary, output):
-    detection = frame[frame["family"] == "dag"]
+    scaling = frame["family"].eq("sparse-planted").any()
+    detection = frame[frame["family"] == ("sparse-planted" if scaling else "dag")]
     panels = [("runtime_seconds", 1_000, "Runtime (ms)"),
               ("peak_python_bytes", 1 / 1024, "Traced Python peak (KiB)")]
     if detection["peak_resident_bytes"].notna().any():
@@ -276,11 +308,12 @@ def write_figures(frame, summary, output):
     fig, axes = plt.subplots(1, len(panels), figsize=(4.6 * len(panels), 4), layout="constrained")
     dense_probability = detection["edge_probability"].max()
     for ax, (field, scale, label) in zip(axes, panels, strict=True):
-        for (method, density), group in detection.groupby(["algorithm", "edge_probability"]):
+        for (method, density), group in detection.groupby(["algorithm", "edge_probability"], dropna=False):
             stats = group.groupby("events")[field].quantile([0.25, 0.5, 0.75]).unstack() * scale
             color = ALGORITHM_COLORS[method]
-            style = "o-" if density == dense_probability else "s--"
-            ax.plot(stats.index, stats[0.5], style, color=color, label=f"{ALGORITHM_LABELS[method]} · p={density:g}")
+            style = "o-" if scaling or density == dense_probability else "s--"
+            label_text = ALGORITHM_LABELS[method] if scaling else f"{ALGORITHM_LABELS[method]} · p={density:g}"
+            ax.plot(stats.index, stats[0.5], style, color=color, label=label_text)
             ax.fill_between(stats.index, stats[0.25], stats[0.75], color=color, alpha=0.12)
         ax.set(xlabel="Events", ylabel=label, xscale="log",
                yscale="linear" if field == "peak_resident_bytes" else "log")
@@ -288,14 +321,16 @@ def write_figures(frame, summary, output):
         ax.set_xticks(event_counts, [f"{count:,}" for count in event_counts])
         ax.grid(axis="y", alpha=0.22)
     axes[0].legend(fontsize=7, loc="best", ncols=2)
-    fig.suptitle("Acyclic graphs · median and interquartile range")
+    graph_label = "Sparse graphs with planted cycles" if scaling else "Acyclic graphs"
+    fig.suptitle(f"{graph_label} · median and interquartile range")
     _save(fig, output / "detection_scaling.png")
 
-    chosen = summary[summary["scenario"].isin(["repair_tradeoff", "grandfather", "consistent_loop"])]
+    chosen = summary[summary["scenario"].isin(["repair_tradeoff", "grandfather", "consistent_loop", "overlapping_trips"])]
     cost = chosen.pivot(index="scenario", columns="algorithm", values="cost_median")
     fig, ax = plt.subplots(figsize=(7, 3.7), layout="constrained")
     cost = cost.rename(index={"repair_tradeoff": "Cost trade-off", "grandfather": "Grandfather paradox",
-                              "consistent_loop": "Consistent loop"}, columns=ALGORITHM_LABELS)
+                              "consistent_loop": "Consistent loop", "overlapping_trips": "Overlapping trips"},
+                       columns=ALGORITHM_LABELS)
     cost.plot.bar(ax=ax, rot=0, color=[ALGORITHM_COLORS["branch_and_bound"], ALGORITHM_COLORS["greedy"]])
     for bars in ax.containers:
         ax.bar_label(bars, fmt="%g", padding=3)
@@ -304,7 +339,7 @@ def write_figures(frame, summary, output):
     ax.set(xlabel="Scenario", ylabel="Median feasible cost (units)", title="Repair costs on reference fixtures")
     _save(fig, output / "repair_costs.png")
 
-    sweep = summary[summary["family"] == "conflict-sweep"].sort_values("contradictions")
+    sweep = summary[summary["family"] == ("conflict-ring" if scaling else "conflict-sweep")].sort_values("contradictions")
     fig, axes = plt.subplots(1, 3, figsize=(13.8, 3.7), layout="constrained")
     for name, group in sweep.groupby("algorithm"):
         axes[0].plot(group["contradictions"], group["candidates_explored_median"], "o-",
@@ -331,13 +366,18 @@ def write_figures(frame, summary, output):
 
 
 def run_benchmark(output, *, profile="full", repetitions=3, source_sha=None, examples=None, process_memory=False):
-    if profile not in ("full", "comparison", "smoke") or type(repetitions) is not int or repetitions < 1:
+    if profile not in PROFILES or type(repetitions) is not int or repetitions < 1:
         raise ValueError("Invalid benchmark profile or repetition count")
     if tracemalloc.is_tracing():
         raise RuntimeError("Stop existing tracemalloc tracing before benchmarking")
+    harness = (subprocess.run(["git", "rev-parse", "HEAD"], text=True, capture_output=True)
+               if shutil.which("git") else None)
+    harness_sha = harness.stdout.strip() if harness is not None and harness.returncode == 0 else None
     source_dirty = False
     if source_sha is None:
-        source_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+        if harness_sha is None:
+            raise ValueError("Run from a Git checkout or provide the measured source SHA")
+        source_sha = harness_sha
         source_dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], text=True).strip())
     if re.fullmatch(r"[0-9a-f]{40}", source_sha) is None:
         raise ValueError("A full Git SHA is required")
@@ -356,6 +396,7 @@ def run_benchmark(output, *, profile="full", repetitions=3, source_sha=None, exa
     summary.to_csv(output / "summary.csv", index=False)
     (output / "environment.json").write_text(json.dumps({
         "source_sha": source_sha, "source_dirty": source_dirty, "profile": profile, "repetitions": repetitions,
+        "harness_sha": harness_sha,
         "process_memory": "isolated worker lifetime peak" if process_memory else "disabled",
         "python": platform.python_version(), "system": platform.platform(), "machine": platform.machine(),
         "logical_cpus": os.cpu_count(), "environment": "kaggle" if Path("/kaggle/working").is_dir() else "local",
@@ -368,12 +409,13 @@ def run_benchmark(output, *, profile="full", repetitions=3, source_sha=None, exa
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("results/latest"))
-    parser.add_argument("--profile", choices=("full", "comparison", "smoke"), default="full")
+    parser.add_argument("--profile", choices=PROFILES, default="full")
     parser.add_argument("--repetitions", type=int, default=3)
     parser.add_argument("--process-memory", action="store_true", help="Measure resident peak in isolated workers")
+    parser.add_argument("--source-sha", help="Commit of the measured package when loaded from another checkout")
     args = parser.parse_args()
     frame, summary = run_benchmark(args.output, profile=args.profile, repetitions=args.repetitions,
-                                   process_memory=args.process_memory)
+                                   process_memory=args.process_memory, source_sha=args.source_sha)
     print(f"Saved {len(frame)} trials and {len(summary)} summaries to {args.output}")
 
 if __name__ == "__main__":
