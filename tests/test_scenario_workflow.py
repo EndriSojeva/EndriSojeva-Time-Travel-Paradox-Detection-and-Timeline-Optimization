@@ -145,6 +145,8 @@ def test_report_preserves_input_proof_and_exact_cost():
     assert parse_scenario(json.dumps(report["scenario"])).repair_edits == scenario.repair_edits
     assert report["detection"]["violations"][1]["prerequisite"] == ["ancestor", "departure"]
     assert report["repair"]["minimum_cost"] == "2"
+    assert report["repair"]["minimum_cost_proven"]
+    assert report["repair"]["cost_lower_bound"] == report["repair"]["cost_upper_bound"] == "2"
     assert report["repair"]["alternatives"][0]["edits"][0]["operation"] == "prevent_travel"
 
 

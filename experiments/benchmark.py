@@ -199,8 +199,11 @@ def _repair_rows(profile, repetitions, examples, process_memory):
         for method, trial, result, replay, elapsed, peak, resident in _samples(functions, repetitions, process_memory):
             valid = result.best is None or detect_paradoxes(result.best.graph, rules).consistent
             cost = result.best.total_cost if result.best else None
-            if not valid or (has_oracle and result.optimality_proven and cost != oracle):
+            lower = result.cost_lower_bound
+            if not valid or (has_oracle and result.minimum_cost_proven and cost != oracle):
                 raise AssertionError(f"Invalid or mismatched repair: {name}/{method}")
+            if oracle is not None and ((lower is not None and lower > oracle) or (cost is not None and cost < oracle)):
+                raise AssertionError(f"Repair cost bounds exclude the exhaustive optimum: {name}/{method}")
             if has_oracle and result.status == "no_solution" and oracle is not None:
                 raise AssertionError(f"Missed feasible repair: {name}")
             stats = result.metrics
@@ -214,6 +217,9 @@ def _repair_rows(profile, repetitions, examples, process_memory):
                    "cyclic_components": len(initial.cyclic_components), "contradictions": len(initial.violations),
                    "cost": float(cost) if cost is not None else None, "cost_exact": str(cost) if cost is not None else None,
                    "optimality_proven": result.optimality_proven, "status": result.status.value,
+                   "minimum_cost_proven": result.minimum_cost_proven,
+                   "cost_lower_bound": str(lower) if lower is not None else None,
+                   "cost_upper_bound": str(cost) if cost is not None else None,
                    "limit_reason": result.limit_reason, "memory_replay_status": replay.status.value,
                    "memory_replay_candidates": replay.metrics.candidates_explored, "catalog_entries": len(edits),
                    "protected_events": json.dumps(protected), "max_candidates": limits.max_candidates,

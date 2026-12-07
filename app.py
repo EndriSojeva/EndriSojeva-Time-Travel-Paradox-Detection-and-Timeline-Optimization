@@ -328,6 +328,20 @@ def show_pruning(metrics, limit_reason):
         st.caption(tr("Pruning shares describe decisions observed before the search limit."))
 
 
+def show_repair_bounds(result):
+    lower, upper = result.cost_lower_bound, result.cost_upper_bound
+    if lower is None:
+        return
+    first, second, third = st.columns(3)
+    first.metric(tr("Certified lower bound"), str(lower))
+    second.metric(tr("Best feasible cost"), "—" if upper is None else str(upper))
+    third.metric(tr("Maximum cost gap"), "—" if upper is None else str(upper - lower))
+    if upper is None:
+        st.caption(tr("The lower bound applies if a feasible repair exists."))
+    elif not result.minimum_cost_proven:
+        st.caption(tr("The minimum repair cost is between {lower} and {upper}.", lower=lower, upper=upper))
+
+
 REPAIR_METHODS = {"Branch and Bound": "branch_and_bound", "Greedy": "greedy", "Beam Search": "beam_search"}
 REPAIR_LABELS = {method: label for label, method in REPAIR_METHODS.items()}
 
@@ -384,7 +398,7 @@ def show_repair(scenario, filename, chronological):
                                              detection_metrics)
         comparison = [
             {"Algorithm": REPAIR_LABELS[algorithm], "Cost": str(run.best.total_cost) if run.best else "—",
-             "Minimum proven": run.optimality_proven, "Status": run.status.value.replace("_", " "),
+             "Minimum proven": run.minimum_cost_proven, "Status": run.status.value.replace("_", " "),
              "Edit attempts": run.metrics.candidates_explored, "Distinct timelines": run.metrics.alternatives_explored,
              "Time (ms)": round(measurement.elapsed_seconds * 1_000, 2),
              "Python peak (KiB)": round(measurement.peak_python_bytes / 1024, 2)
@@ -412,7 +426,10 @@ def show_repair(scenario, filename, chronological):
     }
     if result is not None:
         if result.status == RepairStatus.LIMIT_REACHED:
-            st.info(tr("Search stopped at the {reason} limit. Optimality is unproven.", reason=tr(result.limit_reason)))
+            message = ("Search stopped at the {reason} limit. The minimum cost is proven, but the search for alternatives is incomplete."
+                       if result.minimum_cost_proven else
+                       "Search stopped at the {reason} limit. Optimality is unproven.")
+            st.info(tr(message, reason=tr(result.limit_reason)))
         else:
             st.info(tr(labels[result.status]))
         show_run_metrics("Repair", repair_metrics)
@@ -423,6 +440,7 @@ def show_repair(scenario, filename, chronological):
         columns[2].metric(tr("States expanded"), metrics.expanded)
         columns[3].metric(tr("Pruned"), metrics.pruned)
         if configuration["method"] == "branch_and_bound":
+            show_repair_bounds(result)
             show_pruning(metrics, result.limit_reason)
         elif configuration["method"] == "beam_search":
             st.metric(tr("Candidates dropped by beam width"), metrics.beam_width_pruned)
@@ -720,7 +738,7 @@ def show_dashboard(scenario, key, name):
         alternatives.metric(tr("Alternatives explored"), result.metrics.alternatives_explored)
         cost.metric(tr("Best repair cost"), str(result.best.total_cost) if result.best else "—")
         if result.best:
-            st.caption(tr("Minimum cost proven." if result.optimality_proven else "Minimum cost remains unproven."))
+            st.caption(tr("Minimum cost proven." if result.minimum_cost_proven else "Minimum cost remains unproven."))
         st.download_button(tr("Download repair report"), scenario_report(
             scenario, result.initial_report, detection_metrics, repair=result,
             configuration=configuration, measurement=measurement), "repair-report.json", "application/json")

@@ -71,7 +71,7 @@ def test_trace_preserves_search_and_contains_only_recorded_decisions(cap, attemp
         assert traced.best.report == detect_paradoxes(traced.best.graph, scenario.constraints)
     trace = traced.trace
     nodes = {node.path: node for node in trace.nodes}
-    assert nodes[()].lower_bound == 0
+    assert nodes[()].lower_bound == 5
     assert len(nodes) <= cap
     assert all(path[:-1] in nodes for path in nodes if path)
     if cap == 1:
@@ -96,6 +96,8 @@ def test_streamlit_uses_same_upload_across_graph_detection_and_repair():
     app.sidebar.radio[0].set_value("Timeline Repair").run()
     next(w for w in app.number_input if w.label == "Max alternatives explored").set_value(1)
     app.button[0].click().run()
-    assert not app.exception and "unproven" in app.info[0].value
+    assert not app.exception and "minimum cost is proven" in app.info[0].value
+    assert next(w for w in app.metric if w.label == "Certified lower bound").value == "1"
+    assert next(w for w in app.metric if w.label == "Best feasible cost").value == "1"
     assert next(w for w in app.metric if w.label == "Alternatives explored").value == "1"
     assert next(w for w in app.metric if w.label == "Total repair cost").value == "1"

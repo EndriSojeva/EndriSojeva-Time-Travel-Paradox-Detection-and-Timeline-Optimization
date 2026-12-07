@@ -61,7 +61,7 @@ ALBANIAN = {
     "Target removed": "Ngjarja e prekur u hoq",
     "status = {status}": "statusi = {status}",
     "state changes = {facts}": "ndryshimet e gjendjes = {facts}",
-    "Cost exceeds upper bound": "Kostoja tejkalon kufirin e sipërm",
+    "Lower bound exceeds retained cost": "Kufiri i poshtëm tejkalon koston e ruajtur",
     "Better rank for equivalent state": "Gjendja e barasvlershme ka renditje më të mirë",
     "No edits remain": "Nuk mbetën veprime ndryshimi",
     "Edit rejected by model or protection": "Veprimi u refuzua nga modeli ose mbrojtja e ngjarjes",
@@ -333,6 +333,15 @@ ALBANIAN = {
     "Trip": "Udhëtimi",
     "Effect": "Efekti",
     "Minimum proven": "Minimumi i provuar",
+    "Certified lower bound": "Kufiri i poshtëm i provuar",
+    "Best feasible cost": "Kostoja më e mirë e gjetur",
+    "Maximum cost gap": "Diferenca maksimale nga minimumi",
+    "The lower bound applies if a feasible repair exists.":
+        "Kufiri i poshtëm vlen nëse ekziston një riparim i vlefshëm.",
+    "The minimum repair cost is between {lower} and {upper}.":
+        "Kostoja minimale e riparimit është mes {lower} dhe {upper}.",
+    "Search stopped at the {reason} limit. The minimum cost is proven, but the search for alternatives is incomplete.":
+        "Kërkimi arriti kufirin për {reason}. Kostoja minimale u provua. Kërkimi për alternativat mbeti i papërfunduar.",
     "Distinct timelines": "Vija kohore të dallueshme",
     "Time (ms)": "Koha (ms)",
     "Trials": "Provat",

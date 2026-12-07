@@ -181,8 +181,12 @@ free improving edits, then larger reduction per cost, larger reduction, lower
 cost and catalog order. It keeps the cheapest feasible result it examined and
 can stop locally even when a nonimproving intermediate edit would enable a fix.
 
-Branch-and-Bound expands feasible ordered prefixes by cumulative cost. The
-current cost is a lower bound because remaining fees are nonnegative. A capped
+Branch-and-Bound expands feasible ordered prefixes by their cost lower bound.
+Nonnegative fees make the current cost a lower bound. With built-in rules
+and without intervention replay, each exclusive-state conflict requires at least
+one direct edit to an event in that conflict. The cheapest first-edit fee in
+the catalog bounds the cost of resolving that conflict. The search adds these costs for
+conflicts with disjoint event sets, so one edit is charged at most once. A capped
 Greedy preview can supply an incumbent. When K distinct solutions have been
 found, a branch is pruned only if its lower bound strictly exceeds the worst
 retained cost. Ties are explored. Results rank by cost, number of edits, then
@@ -194,9 +198,14 @@ report, audit records and the final diff of events and edges.
 
 If the search exhausts the frontier or eliminates it with valid bounds, the
 minimum is proven within this finite model. Exhaustion without a feasible
-candidate proves there is no solution in the catalog. If limited, the optimizer
-returns feasible incumbents found so far and makes no optimality claim. Already
-consistent input returns a zero-cost copy, even when the graph has a cycle.
+candidate proves there is no solution in the catalog. At a resource limit,
+the smallest bound among the pending prefixes (including a partially expanded
+parent) and the incumbent cost is a certified lower bound. The best feasible
+cost, when available, is the upper bound for the minimum. When the bounds
+coincide, the minimum cost is proven even if the search has yet to rank all
+requested alternatives. The JSON report records both bounds as exact rational
+strings. Already consistent input returns a zero-cost copy, even when the graph
+has a cycle.
 
 `candidates_explored` counts attempted edits, including rejected edits and Greedy
 preview attempts. `expanded` counts inconsistent states entered for expansion.
@@ -214,8 +223,9 @@ paths count separately for them. The return limit caps only the retained plans.
 ### Reading the search tree
 
 The tree shows decisions recorded by Branch-and-Bound, starting at the original
-timeline. Each edge applies one catalog edit. The accumulated nonnegative cost
-is the node's lower bound. The upper bound is the worst retained feasible cost
+timeline. Each edge applies one catalog edit. The node's lower bound includes
+the accumulated cost and any applicable conflict costs. The tree's upper bound
+is the worst retained feasible cost
 after the decision, when the requested number of alternatives is available.
 An empty upper bound indicates fewer feasible alternatives than requested. A valid Greedy
 preview can seed that bound and is reported separately. Each node is numbered

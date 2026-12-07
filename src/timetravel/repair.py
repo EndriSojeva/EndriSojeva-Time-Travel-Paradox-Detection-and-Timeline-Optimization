@@ -195,6 +195,7 @@ class RepairResult:
     initial_report: DetectionReport
     limit_reason: str | None
     trace: SearchTrace | None = None
+    cost_lower_bound: Fraction | None = None
 
     @property
     def best(self) -> Alternative | None:
@@ -202,7 +203,18 @@ class RepairResult:
 
     @property
     def optimality_proven(self) -> bool:
+        """Whether the exact search finished proving the requested result set."""
         return self.status in (RepairStatus.OPTIMAL, RepairStatus.ALREADY_CONSISTENT)
+
+    @property
+    def cost_upper_bound(self) -> Fraction | None:
+        best = self.best
+        return best.total_cost if best else None
+
+    @property
+    def minimum_cost_proven(self) -> bool:
+        """The cheapest cost may be proven even when alternative ranking is unfinished."""
+        return self.cost_lower_bound is not None and self.cost_lower_bound == self.cost_upper_bound
 
 
 def _events(graph: nx.DiGraph) -> dict:
@@ -343,8 +355,10 @@ def repair_timeline(graph: nx.DiGraph, constraints: Sequence[TimelineConstraint]
         context.metrics.raw_prefix_descendants_pruned = 0
     original = SearchState(graph, report, (1 << len(catalog)) - 1, _timeline_key(graph))
     context.explored.add(original.key if context.state_only else (original.key, ()))
+    cost_lower_bound = None
     if report.consistent:
         states, status = (original,), RepairStatus.ALREADY_CONSISTENT
+        cost_lower_bound = original.cost
         if trace:
             trace.record((), "Original timeline", "solution", original.cost, original.cost)
     elif method == "greedy":
@@ -355,7 +369,7 @@ def repair_timeline(graph: nx.DiGraph, constraints: Sequence[TimelineConstraint]
         states = beam_search(context, original, beam_width)
         status = RepairStatus.HEURISTIC if states else RepairStatus.NO_IMPROVEMENT
     else:
-        states = branch_and_bound(context, original, use_greedy_bound)
+        states, cost_lower_bound = branch_and_bound(context, original, use_greedy_bound)
         status = RepairStatus.OPTIMAL if states else RepairStatus.NO_SOLUTION
     if context.limit_reason:
         status = RepairStatus.LIMIT_REACHED
@@ -367,4 +381,5 @@ def repair_timeline(graph: nx.DiGraph, constraints: Sequence[TimelineConstraint]
         for index, state in enumerate(states, 1)
     )
     search_trace = trace.finish(states[0].path if states else None) if trace else None
-    return RepairResult(status, alternatives, context.metrics, report, context.limit_reason, search_trace)
+    return RepairResult(status, alternatives, context.metrics, report, context.limit_reason, search_trace,
+                        cost_lower_bound)

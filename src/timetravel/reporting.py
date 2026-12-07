@@ -23,12 +23,16 @@ def scenario_report(scenario, detection, detection_metrics, *, repair=None, conf
         "detection": _detection(detection) | {"measurement": asdict(detection_metrics)},
     }
     if repair is not None:
+        lower, upper = repair.cost_lower_bound, repair.cost_upper_bound
         data["repair"] = {
             "configuration": configuration,
             "status": repair.status,
             "limit_reason": repair.limit_reason,
             "optimality_proven": repair.optimality_proven,
-            "minimum_cost": str(repair.best.total_cost) if repair.best and repair.optimality_proven else None,
+            "minimum_cost_proven": repair.minimum_cost_proven,
+            "minimum_cost": str(upper) if repair.minimum_cost_proven else None,
+            "cost_lower_bound": str(lower) if lower is not None else None,
+            "cost_upper_bound": str(upper) if upper is not None else None,
             "measurement": asdict(measurement),
             "counters": asdict(repair.metrics) | {
                 "exact_prefix_discard_share_pct": repair.metrics.exact_prefix_discard_share_pct,
