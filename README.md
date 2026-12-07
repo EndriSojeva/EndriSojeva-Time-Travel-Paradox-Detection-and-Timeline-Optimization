@@ -1,10 +1,12 @@
 # Time Travel Paradox Detection and Timeline Optimization
 
+**English** · [Shqip](README.sq.md) · [Raporti teknik](docs/sq/raporti.md)
+
 Academic Python project by Endri Sojeva. The project models events and causal
 relations as a directed graph, with cycle witnesses and rule-based consistency
 validation and finite minimum-cost timeline repair.
 
-The project includes a graph model, validated timeline edits, seven illustrative
+The project includes a graph model, validated timeline edits, eight illustrative
 scenarios, five notebooks and a Streamlit interface. A causal cycle alone does
 not establish a logical paradox. Choose **Paradox Detection** in Streamlit to
 inspect cycle witnesses and conflicts. Choose **Timeline Repair** to compare

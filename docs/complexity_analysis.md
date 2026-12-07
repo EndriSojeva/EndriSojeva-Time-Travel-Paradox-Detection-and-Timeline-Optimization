@@ -1,5 +1,7 @@
 # Complexity analysis
 
+**English** · [Shqip](sq/complexity_analysis.md)
+
 Let V be event count and E be causal edge count. Graph storage and construction
 use O(V + E) space and expected time, assuming constant-time identifier hashing.
 

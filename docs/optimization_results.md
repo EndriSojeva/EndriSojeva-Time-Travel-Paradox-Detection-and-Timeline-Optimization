@@ -1,5 +1,7 @@
 # Optimization experiment
 
+**English** · [Shqip](sq/optimization_results.md)
+
 The full-profile experiment uses five trials for each workload and algorithm.
 Each pair uses the same scenario, seeds, edit catalog, search limits and Windows
 Python environment. Separate replays supply the traced Python and resident
