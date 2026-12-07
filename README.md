@@ -135,6 +135,9 @@ sampling, oracle checks, pruning formulas and memory limits. See the
 [optimization comparison](docs/optimization_results.md) for matched before and
 after runs.
 
+The [extended scaling experiment](docs/scaling_results.md) compares pinned
+engines on sparse graphs of up to 100,000 events and intertwined repairs.
+
 ## Layout
 
 `src/timetravel/` contains the timeline model, copy-on-write operations, cycle

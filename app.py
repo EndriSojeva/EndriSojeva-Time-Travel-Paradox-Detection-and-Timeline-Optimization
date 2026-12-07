@@ -596,6 +596,75 @@ def show_live_comparison(upload, edited, use_edited):
     st.button(tr("Compare repair methods"), on_click=lambda: st.session_state.update(workspace="Timeline Repair"))
 
 
+def show_extended_scaling():
+    root = Path(__file__).parent / "results" / "scaling"
+    sources = {"baseline": "Baseline", "current": "With improvements"}
+    timings = root / "paired_timing.csv"
+    if not timings.is_file() or any(not (root / folder / "summary.csv").is_file() for folder in sources):
+        return
+    fields = {"suite", "scenario", "family", "algorithm", "events", "relations", "contradictions",
+              "peak_python_bytes_median", "peak_resident_bytes_median", "correct_trials", "cost_median",
+              "candidates_explored_median", "exact_prefix_discard_share_pct_median", "certified_minimum_trials"}
+    data = pd.concat([
+        pd.read_csv(root / folder / "summary.csv", usecols=fields).assign(version=tr(label))
+        for folder, label in sources.items()
+    ], ignore_index=True)
+    version_names = {"seconds_before": tr(sources["baseline"]), "seconds_after": tr(sources["current"])}
+    paired = pd.read_csv(timings).groupby(["scenario", "algorithm"], as_index=False)[list(version_names)].median()
+    paired = paired.rename(columns=version_names).melt(
+        id_vars=["scenario", "algorithm"], var_name="version", value_name="paired_seconds")
+    data = data.merge(paired, on=["scenario", "algorithm", "version"], validate="one_to_one")
+    data["runtime_ms"] = (data["paired_seconds"] * 1_000).round(2)
+    data["peak_python_mib"] = (data["peak_python_bytes_median"] / 1024**2).round(2)
+    data["peak_resident_mib"] = (data["peak_resident_bytes_median"] / 1024**2).round(2)
+    palette = alt.Scale(domain=[tr(label) for label in sources.values()], range=["#925516", CYCLE])
+    with st.expander(tr("Extended scaling experiment")):
+        st.caption(tr("Same machine and workloads. Times are medians of three alternating pairs. "
+                      "Memory and search counters come from separate trials."))
+        detection, repair = st.tabs([tr("Detection"), tr("Repair")])
+        with detection:
+            samples = data[data["suite"] == "detection"]
+            method = st.selectbox(tr("Algorithm"), ["detector", "dfs", "tarjan"], key="scaling-algorithm")
+            selected = samples[samples["algorithm"] == method]
+            graph = alt.Chart(selected).mark_line(point=True).encode(
+                x=alt.X("events:Q", title=tr("Events"), scale=alt.Scale(type="log"),
+                        axis=alt.Axis(values=sorted(set(selected["events"].astype(int))), format="~s")),
+                y=alt.Y("runtime_ms:Q", title=tr("Runtime (ms)")),
+                color=alt.Color("version:N", title=tr("Version"), scale=palette),
+                tooltip=[alt.Tooltip("version:N", title=tr("Version")),
+                         alt.Tooltip("events:Q", title=tr("Events"), format=",d"),
+                         alt.Tooltip("runtime_ms:Q", title=tr("Runtime (ms)"), format=".2f")],
+            ).properties(height=270)
+            st.altair_chart(graph)
+            columns = ["version", "events", "relations", "runtime_ms", "peak_python_mib",
+                       "peak_resident_mib", "correct_trials"]
+            st.dataframe(localized_table(selected[columns]), hide_index=True)
+        with repair:
+            exact = data[data["algorithm"] == "branch_and_bound"]
+            rings = exact[exact["family"] == "conflict-ring"]
+            graph = alt.Chart(rings).mark_line(point=True).encode(
+                x=alt.X("contradictions:Q", title=tr("Initial contradictions"),
+                        axis=alt.Axis(values=sorted(set(rings["contradictions"].astype(int))), format="d")),
+                y=alt.Y("candidates_explored_median:Q", title=tr("Edit attempts")),
+                color=alt.Color("version:N", title=tr("Version"), scale=palette),
+                tooltip=[alt.Tooltip("version:N", title=tr("Version")),
+                         alt.Tooltip("contradictions:Q", title=tr("Initial contradictions"), format="d"),
+                         alt.Tooltip("candidates_explored_median:Q", title=tr("Edit attempts"), format="d")],
+            ).properties(height=270)
+            st.altair_chart(graph)
+            columns = ["version", "scenario", "contradictions", "cost_median", "candidates_explored_median",
+                       "exact_prefix_discard_share_pct_median", "certified_minimum_trials", "runtime_ms",
+                       "peak_python_mib", "peak_resident_mib"]
+            st.dataframe(localized_table(exact[columns]), hide_index=True)
+        downloads = st.columns(3)
+        for (folder, label), column in zip(sources.items(), downloads[:2], strict=True):
+            column.download_button(tr("Download CSV · {version}", version=tr(label)),
+                                   (root / folder / "raw.csv").read_bytes(),
+                                   file_name=f"scaling-{folder}.csv", mime="text/csv")
+        downloads[2].download_button(tr("Download paired timings"), timings.read_bytes(),
+                                     file_name="scaling-paired-timing.csv", mime="text/csv")
+
+
 def show_benchmarks(section):
     reference = Path(__file__).parent / "results" / "reference"
     if not (reference / "summary.csv").is_file():
@@ -691,6 +760,7 @@ def show_benchmarks(section):
                 path = reference / "figures" / f"{name}.png"
                 if path.is_file():
                     st.image(str(path))
+        show_extended_scaling()
     st.caption(tr("Python peak shows allocations during a traced replay in KiB. "
                   "Resident peak, when available, shows the isolated worker high-water mark in MiB, including startup and input."))
 

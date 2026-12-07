@@ -51,6 +51,9 @@ versionit bazë të dokumentuar. Beam Search dhe Kosaraju mund të maten në
 krahasimin për skenarin aktiv në Streamlit. [Matjet individuale](../../results/reference/raw.csv) ·
 [Mjedisi i matjeve](../../results/reference/environment.json) · [Analiza e optimizimit](optimization_results.md)
 
+Një eksperiment i veçantë shtrin zbulimin në grafe të rralla deri në 100 000
+ngjarje dhe krahason riparimin në konflikte të ndërthurura. [Eksperimenti i zgjeruar i shkallëzimit](scaling_results.md)
+
 DFS, Tarjan dhe Kosaraju kanë kohë *O(V + E)* për përshkimin strukturor,
 ku *V* janë nyjat dhe *E* lidhjet. Kostoja e kërkimit ekzakt mund të rritet
 me shpejtësi me madhësinë e katalogut. Shkurtimi nga kufiri i kostos dhe

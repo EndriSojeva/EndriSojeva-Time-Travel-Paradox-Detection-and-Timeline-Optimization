@@ -44,6 +44,13 @@ def test_streamlit_live_comparison_and_performance_filters():
     filtered = app.dataframe[0].value
     assert len(filtered) and set(filtered["algorithm"]) == {"tarjan"} and set(filtered["events"]) == {2000}
     assert app.get("download_button")
+    scaling = next(widget for widget in app.selectbox if widget.key == "scaling-algorithm")
+    scaling.set_value("tarjan").run()
+    assert not app.exception
+    large = next(table.value for table in app.dataframe if "peak_python_mib" in table.value.columns
+                 and "events" in table.value.columns)
+    assert set(large.events) == {2000, 10_000, 50_000, 100_000}
+    assert large.correct_trials.eq(3).all()
 
 
 @pytest.mark.parametrize("chronological", [True, False])
