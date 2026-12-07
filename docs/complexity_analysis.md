@@ -15,6 +15,12 @@ SCC preserves the bound because components are disjoint and DFS only expands
 vertices in the current component. Edges leaving a component are inspected at
 most once in this pass. Enumerating all simple cycles may require exponential output.
 
+The optional per-trip view runs one shortest-path search per cyclic trip
+when preparing the display or JSON evidence. For *T* such trips this adds
+up to *O(T(V + E))* path-search time, plus indexing and emitting the linked
+violations. The core detector and repair search keep their original traversal
+bounds.
+
 Let S be the number of stated entity effects, A the number of recorded trips,
 and R the number of explicit prerequisites and required IDs. Validation and the
 built-in rules take expected O(V + E + S + A + R) time, assuming constant-time

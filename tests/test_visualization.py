@@ -140,3 +140,18 @@ def test_selected_prerequisite_focus_and_intervention_comparison_continue_to_rep
     next(button for button in app.button if button.label == "Open Timeline Repair").click().run()
     assert app.sidebar.radio[0].value == "Timeline Repair"
     assert app.selectbox[0].value == "intervention_repair.json"
+
+
+def test_streamlit_focuses_each_overlapping_trip_in_albanian():
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
+    app.sidebar.selectbox[0].set_value("sq")
+    app.sidebar.radio[0].set_value("Paradox Detection").run()
+    app.selectbox[0].set_value("overlapping_trips.json").run()
+    focus = next(item for item in app.selectbox if item.label == "Fokusohu te një udhëtim")
+    focus.set_value(0).run()
+    assert not app.exception and len(app.get("image")) == 2
+    assert any("departure_a → arrival_a → archive → departure_a" in item.value for item in app.markdown)
+    assert any("nga ndërhyrja · 1, 2" in item.value for item in app.caption)
+    next(item for item in app.selectbox if item.label == "Fokusohu te një udhëtim").set_value(1).run()
+    assert not app.exception and len(app.get("image")) == 2
+    assert any("departure_b → arrival_b → archive → departure_b" in item.value for item in app.markdown)

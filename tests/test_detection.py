@@ -6,7 +6,7 @@ import pytest
 from timetravel.algorithms.dfs import find_cycle
 from timetravel.algorithms.tarjan import strongly_connected_components
 from timetravel.constraints import DEFAULT_CONSTRAINTS, EventPreconditions, EventPrerequisite, RequiredEvents
-from timetravel.detection import detect_paradoxes
+from timetravel.detection import detect_paradoxes, explain_travel
 from timetravel.graph import build_graph
 from timetravel.models import CausalRelation, Event, EventStatus, StateChange
 from timetravel.operations import cancel_travel, prevent_travel, remove_event, travel_to_past
@@ -23,6 +23,7 @@ EXAMPLES = Path(__file__).resolve().parents[1] / "data" / "examples"
     ("grandfather_paradox", False, 1, 1, 1),
     ("multiple_paradoxes", True, 2, 0, 0),
     ("complex_timeline", True, 2, 0, 0),
+    ("overlapping_trips", False, 1, 0, 2),
 ])
 def test_scenarios_distinguish_cycles_and_violations(name, consistent, cycles, logical, causal):
     scenario = load_scenario(EXAMPLES / f"{name}.json")
@@ -48,6 +49,30 @@ def test_grandfather_reports_cause_and_explicit_existence_dependency():
     assert report.logical_violations[0].event_ids == ("e2", "e0")
     assert "prevented" in report.logical_violations[0].explanation
     assert detect_paradoxes(scenario.graph, []).consistent
+
+
+def test_overlapping_trips_in_one_component_have_distinct_witnesses_and_links():
+    scenario = load_scenario(EXAMPLES / "overlapping_trips.json")
+    report = detect_paradoxes(scenario.graph, scenario.constraints)
+    first, second = explain_travel(scenario.graph, report)
+    assert first.cyclic_component == second.cyclic_component == 1
+    assert first.cycle.event_ids == ("departure_a", "arrival_a", "archive", "departure_a")
+    assert second.cycle.event_ids == ("departure_b", "arrival_b", "archive", "departure_b")
+    assert first.route_violations == (1,) and first.intervention_violations == (1, 2)
+    assert second.route_violations == (2,) and second.intervention_violations == ()
+    repaired = prevent_travel(scenario.graph, "trip_a", cost=2).graph
+    result = detect_paradoxes(repaired, scenario.constraints)
+    remaining, = explain_travel(repaired, result)
+    assert result.consistent and remaining.cycle == second.cycle and remaining.route_violations == ()
+
+
+def test_witnesses_include_unnamed_travel_and_distinguish_acyclic_named_trips():
+    scenario = load_scenario(EXAMPLES / "consistent_loop.json")
+    unnamed, = explain_travel(scenario.graph, detect_paradoxes(scenario.graph, scenario.constraints))
+    assert unnamed.action_id is None and unnamed.cycle is not None and unnamed.route_violations == ()
+    scenario = load_scenario(EXAMPLES / "intervention_repair.json")
+    named, = explain_travel(scenario.graph, detect_paradoxes(scenario.graph, scenario.constraints))
+    assert named.action_id == "trip" and named.cycle is None and named.intervention_violations == (1, 2)
 
 
 def test_self_loop_with_disconnected_node_is_a_single_edge_witness():

@@ -156,6 +156,15 @@ Tests compare SCCs with NetworkX on 18 seeded graphs and check a 2,500-node chai
 and cycle without recursion. Notebook 02 produces a table and graphs for the
 four structural and logical outcomes. These are correctness demonstrations.
 
+The per-trip view and JSON export can also show named active trips and unnamed
+backward edges individually. For a trip in a cyclic component, a shortest
+directed return path completes a witness containing that specific trip.
+The one-based violation numbers refer to the report's violation order.
+Route links identify violations with evidence on the travel edge or its witness.
+Intervention links identify violations involving a declared target of the trip.
+These associations describe the recorded evidence. Overlapping trips can
+share a component, a witness segment or a violation.
+
 ## Minimum-cost repair
 
 The input is a finite catalog of `RepairEdit` values. Each entry can be used once

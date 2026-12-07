@@ -6,7 +6,7 @@ Academic Python project by Endri Sojeva. The project models events and causal
 relations as a directed graph, with cycle witnesses and rule-based consistency
 validation and finite minimum-cost timeline repair.
 
-The project includes a graph model, validated timeline edits, eight illustrative
+The project includes a graph model, validated timeline edits, nine illustrative
 scenarios, five notebooks and a Streamlit interface. A causal cycle alone does
 not establish a logical paradox. Choose **Paradox Detection** in Streamlit to
 inspect cycle witnesses and conflicts. Choose **Timeline Repair** to compare
@@ -15,6 +15,10 @@ Global optimum claims are relative to the finite edit catalog. The comparison
 and performance pages display the recorded reference run.
 See [methodology](docs/methodology.md) and the
 [time and space complexity analysis](docs/complexity_analysis.md).
+
+Open [`overlapping_trips.json`](data/examples/overlapping_trips.json) and use
+**Evidence by trip** to see two distinct paths in the same cyclic component.
+The exact repair prevents one trip for 2 units and resolves both violations.
 
 ## Local setup on Windows
 

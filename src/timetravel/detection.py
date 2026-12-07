@@ -1,5 +1,6 @@
 """Combine structural cycle evidence with a configurable consistency report."""
 
+from collections import defaultdict
 from collections.abc import Hashable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
@@ -10,7 +11,8 @@ from .algorithms.dfs import find_cycle
 from .algorithms.tarjan import strongly_connected_components
 from .constraints import DEFAULT_CONSTRAINTS, ConstraintKind, ConstraintViolation, TimelineConstraint
 from .graph import get_event, relation_kind
-from .models import CausalRelation
+from .models import CausalRelation, RelationKind
+from .operations import TravelStatus
 
 
 @dataclass(frozen=True)
@@ -40,6 +42,61 @@ class DetectionReport:
     @property
     def causal_violations(self) -> tuple[ConstraintViolation, ...]:
         return tuple(item for item in self.violations if item.kind == ConstraintKind.CAUSAL)
+
+
+@dataclass(frozen=True)
+class TripEvidence:
+    action_id: str | None
+    departure: str
+    arrival: str
+    cyclic_component: int | None
+    cycle: CycleWitness | None
+    route_violations: tuple[int, ...]
+    intervention_violations: tuple[int, ...]
+
+
+def explain_travel(graph: nx.DiGraph, report: DetectionReport) -> tuple[TripEvidence, ...]:
+    """Derive per-trip evidence on demand for the inspected graph and report."""
+    trips = [(action.id, *action.endpoints) for action in graph.graph.get("travel_actions", {}).values()
+             if action.status == TravelStatus.ACTIVE and action.endpoints is not None]
+    trips.extend((None, a, b) for a, b, data in graph.edges(data=True)
+                 if data.get("kind") == RelationKind.TIME_TRAVEL and data.get("travel_action_id") is None)
+    if not trips:
+        return ()
+
+    component_of = {event: index for index, component in enumerate(report.cyclic_components, 1)
+                    for event in component}
+    by_edge = defaultdict(set)
+    by_event = defaultdict(set)
+    for number, item in enumerate(report.violations, 1):
+        for edge in item.relations:
+            by_edge[edge].add(number)
+        if item.prerequisite:
+            by_edge[item.prerequisite].add(number)
+        for event in item.event_ids:
+            by_event[event].add(number)
+    by_intervention = defaultdict(set)
+    for effect in graph.graph.get("interventions", ()):
+        if effect.event_id in graph:
+            by_intervention[effect.travel_action_id].update(by_event[effect.event_id])
+
+    evidence = []
+    for action_id, departure, arrival in trips:
+        edge = (departure, arrival)
+        related = set(by_edge[edge])
+        component = component_of.get(departure)
+        link = graph.get_edge_data(*edge)
+        if (component is not None and component_of.get(arrival) == component
+                and link is not None and link.get("travel_action_id") == action_id):
+            # The return path stays in the same SCC and need not enumerate cycles.
+            cycle = CycleWitness((departure, *nx.shortest_path(graph, arrival, departure)))
+            for relation in cycle.relations:
+                related.update(by_edge[relation])
+        else:
+            component, cycle = None, None
+        evidence.append(TripEvidence(action_id, departure, arrival, component, cycle,
+                                     tuple(sorted(related)), tuple(sorted(by_intervention[action_id]))))
+    return tuple(evidence)
 
 
 def detect_paradoxes(graph: nx.DiGraph,

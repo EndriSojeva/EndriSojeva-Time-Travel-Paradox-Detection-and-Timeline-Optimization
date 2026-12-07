@@ -4,7 +4,9 @@
 
 Projekt akademik në Python nga Endri Sojeva. Projekti paraqet ngjarjet dhe marrëdhëniet shkakësore si graf të orientuar. Ai gjen cikle, kontrollon konsistencën me rregulla dhe kërkon një riparim me kosto minimale brenda një katalogu të fundëm ndryshimesh.
 
-Projekti përfshin modelin e grafit, veprime të validuara mbi vijën kohore, tetë skenarë ilustrues, pesë notebook-e dhe një ndërfaqe në Streamlit. Një cikël shkakësor mund të jetë i konsistent. Te **Zbulimi i paradokseve** mund të shqyrtosh shtigjet e mbyllura që dëshmojnë ciklet dhe provat e konflikteve. Te **Riparimi i vijës kohore** mund të krahasosh algoritmet, të vendosësh kufijtë e kërkimit dhe të shohësh alternativat. Faqet e krahasimit dhe të performancës shfaqin edhe matjet e ruajtura. Shih [metodologjinë](docs/sq/methodology.md) dhe [analizën e kompleksitetit](docs/sq/complexity_analysis.md).
+Projekti përfshin modelin e grafit, veprime të validuara mbi vijën kohore, nëntë skenarë ilustrues, pesë notebook-e dhe një ndërfaqe në Streamlit. Një cikël shkakësor mund të jetë i konsistent. Te **Zbulimi i paradokseve** mund të shqyrtosh shtigjet e mbyllura që dëshmojnë ciklet dhe provat e konflikteve. Te **Riparimi i vijës kohore** mund të krahasosh algoritmet, të vendosësh kufijtë e kërkimit dhe të shohësh alternativat. Faqet e krahasimit dhe të performancës shfaqin edhe matjet e ruajtura. Shih [metodologjinë](docs/sq/methodology.md) dhe [analizën e kompleksitetit](docs/sq/complexity_analysis.md).
+
+Hap skenarin [**Udhëtime të mbivendosura**](data/examples/overlapping_trips.json) dhe përdor **Provat sipas udhëtimit** për të parë dy shtigje të ndryshme në të njëjtin komponent ciklik. Riparimi ekzakt parandalon një udhëtim me kosto 2 dhe zgjidh të dyja shkeljet.
 
 ## Instalimi lokal në Windows
 
