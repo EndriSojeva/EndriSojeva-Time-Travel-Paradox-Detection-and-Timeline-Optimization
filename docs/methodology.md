@@ -1,5 +1,7 @@
 # Methodology
 
+**English** · [Shqip](sq/methodology.md)
+
 Author: Endri Sojeva. Deadline: December 1, 2026.
 
 ## Timeline model

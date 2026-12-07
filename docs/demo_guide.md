@@ -1,5 +1,7 @@
 # Academic demonstration
 
+**English** · [Shqip](sq/demo_guide.md)
+
 Use the [local setup](../README.md#local-setup-on-windows) and start Streamlit
 from the repository root. Keep the [reference figures](../results/reference/figures/)
 and [repair notebook](../notebooks/03_Timeline_Repair.ipynb) available for the

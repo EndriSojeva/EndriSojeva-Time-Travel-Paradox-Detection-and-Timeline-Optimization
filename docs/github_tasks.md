@@ -1,5 +1,7 @@
 # Project checklist
 
+**English** · [Shqip](sq/github_tasks.md)
+
 The headings below are intended as individual GitHub Issues. Check each item
 as it is completed and close the issue after verifying all items.
 
