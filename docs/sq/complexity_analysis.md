@@ -17,6 +17,12 @@ komponentët janë të veçuar dhe DFS zgjeron vetëm nyjat e komponentit aktiv.
 Gjatë këtij kalimi, lidhjet që dalin nga komponenti shqyrtohen më së shumti një
 herë. Enumerimi i të gjitha cikleve të thjeshta mund të prodhojë dalje eksponenciale.
 
+Pamja sipas udhëtimit kryen një kërkim të shtegut më të shkurtër për çdo
+udhëtim ciklik kur përgatit grafet ose provat në JSON. Për *T* udhëtime
+të tilla, koha shtesë e kërkimit është deri në *O(T(V + E))*, plus
+indeksimi dhe paraqitja e shkeljeve të lidhura. Zbulimi bazë dhe kërkimi i
+riparimit ruajnë kufijtë e përshkimit.
+
 Le të jenë *S* numri i efekteve të deklaruara mbi entitetet, *A* numri i udhëtimeve
 të regjistruara dhe *R* numri i parakushteve të shprehura plus ID-të e detyrueshme.
 Validimi dhe rregullat e integruara marrin kohë të pritshme *O(V + E + S + A + R)*,

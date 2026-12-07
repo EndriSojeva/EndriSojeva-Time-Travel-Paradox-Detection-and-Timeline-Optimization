@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "description": "Two trips share one archive event. A single intervention prevents the archive from opening and leaves both departures without a declared cause.",
+  "event_count": 5,
+  "events": [
+    {"id": "arrival_a", "label": "First archive shipment arrives", "time": 1900},
+    {"id": "arrival_b", "label": "Second archive shipment arrives", "time": 1905},
+    {"id": "archive", "label": "The archive opens", "time": 1920},
+    {"id": "departure_a", "label": "Departure of trip A", "time": 2050},
+    {"id": "departure_b", "label": "Departure of trip B", "time": 2060}
+  ],
+  "relations": [
+    {"source": "arrival_a", "target": "archive", "kind": "causal"},
+    {"source": "arrival_b", "target": "archive", "kind": "causal"},
+    {"source": "archive", "target": "departure_a", "kind": "causal", "modification_cost": 3},
+    {"source": "archive", "target": "departure_b", "kind": "causal", "modification_cost": 3}
+  ],
+  "travel_actions": [
+    ["trip_a", "departure_a", "arrival_a", 3],
+    ["trip_b", "departure_b", "arrival_b", 4]
+  ],
+  "interventions": [
+    {"travel_action_id": "trip_a", "event_id": "archive", "status": "prevented"}
+  ],
+  "repair_edits": [
+    {"kind": "prevent_travel", "target": "trip_a", "cost": 2},
+    {"kind": "cancel_travel", "target": "trip_a", "cost": 3},
+    {"kind": "remove_relation", "target": ["archive", "departure_a"], "cost": 3},
+    {"kind": "remove_relation", "target": ["archive", "departure_b"], "cost": 3}
+  ]
+}

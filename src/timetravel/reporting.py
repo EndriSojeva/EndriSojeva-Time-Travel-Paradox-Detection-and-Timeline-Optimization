@@ -3,16 +3,22 @@
 import json
 from dataclasses import asdict
 
+from .detection import explain_travel
 
-def _detection(report):
+
+def _detection(report, graph, travel_evidence=None):
+    if travel_evidence is None:
+        travel_evidence = explain_travel(graph, report)
     return {
         "consistent": report.consistent,
         "cycles": [list(cycle.event_ids) for cycle in report.cycles],
         "violations": [asdict(violation) for violation in report.violations],
+        "travel_evidence": [asdict(item) for item in travel_evidence],
     }
 
 
-def scenario_report(scenario, detection, detection_metrics, *, repair=None, configuration=None, measurement=None):
+def scenario_report(scenario, detection, detection_metrics, *, repair=None, configuration=None,
+                    measurement=None, travel_evidence=None):
     """Save the original input, evidence, exact costs and settings used for repair."""
     graph = scenario.graph
     data = {
@@ -20,7 +26,7 @@ def scenario_report(scenario, detection, detection_metrics, *, repair=None, conf
         "scenario": scenario.data,
         "events_analyzed": len(graph),
         "relations_analyzed": graph.number_of_edges(),
-        "detection": _detection(detection) | {"measurement": asdict(detection_metrics)},
+        "detection": _detection(detection, graph, travel_evidence) | {"measurement": asdict(detection_metrics)},
     }
     if repair is not None:
         lower, upper = repair.cost_lower_bound, repair.cost_upper_bound
@@ -39,7 +45,7 @@ def scenario_report(scenario, detection, detection_metrics, *, repair=None, conf
                 "raw_prefix_space_pruned_pct": repair.metrics.raw_prefix_space_pruned_pct,
             },
             "alternatives": [
-                {"id": item.id, "cost": str(item.total_cost), "validation": _detection(item.report),
+                {"id": item.id, "cost": str(item.total_cost), "validation": _detection(item.report, item.graph),
                  "changed_events": item.changed_events, "changed_relations": item.changed_relations,
                  "edits": [asdict(edit) for edit in item.edits]}
                 for item in repair.alternatives

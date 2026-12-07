@@ -171,6 +171,15 @@ kontrollojnë një zinxhir dhe një cikël me 2 500 nyja pa rekursion.
 Notebook-u 02 jep tabelë dhe grafe për katër kombinimet strukturore
 dhe logjike, si demonstrime të saktësisë.
 
+Pamja sipas udhëtimit dhe eksporti JSON trajtojnë veçmas udhëtimet aktive të
+emërtuara dhe lidhjet prapa në kohë pa emër. Kur udhëtimi është brenda një
+komponenti ciklik, shtegu më i shkurtër i kthimit formon një cikël që
+përmban atë udhëtim. Shkeljet numërohen nga një sipas rendit të raportit.
+Shkeljet e shtegut kanë lidhje dëshmuese te udhëtimi ose te cikli i tij. Shkeljet e ndërhyrjes
+përfshijnë një ngjarje të prekur nga një efekt i deklaruar i udhëtimit.
+Udhëtimet e mbivendosura mund të ndajnë një komponent, një pjesë të shtegut
+ose një shkelje.
+
 ## Riparimi me kosto minimale
 
 Hyrja është një katalog i fundëm vlerash `RepairEdit`. Çdo hyrje përdoret

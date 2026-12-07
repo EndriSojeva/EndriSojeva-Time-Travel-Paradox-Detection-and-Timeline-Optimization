@@ -1,7 +1,7 @@
 """Streamlit shell for the academic timeline analysis project."""
 
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from functools import partial
 from hashlib import sha256
 from io import BytesIO
@@ -22,7 +22,7 @@ import scenario_editor
 from timetravel.algorithms.dfs import find_cycle
 from timetravel.algorithms.kosaraju import kosaraju_components
 from timetravel.algorithms.tarjan import strongly_connected_components
-from timetravel.detection import detect_paradoxes
+from timetravel.detection import detect_paradoxes, explain_travel
 from timetravel.measurement import WorkloadMetrics, measure_workload
 from timetravel.operations import TravelStatus
 from timetravel.repair import RAW_PREFIX_LIMIT, RepairStatus, SearchLimits, default_edits, repair_timeline
@@ -209,6 +209,54 @@ def show_interventions(graph):
         st.dataframe(localized_table(rows), hide_index=True)
 
 
+def show_trip_evidence(graph, report, evidence, scenario_key, chronological):
+    if not evidence:
+        return
+    translate = formatter()
+
+    def trip_label(index):
+        if index is None:
+            return translate("Select a trip")
+        item = evidence[index]
+        endpoints = f"{item.departure} → {item.arrival}"
+        return f"{item.action_id} · {endpoints}" if item.action_id else endpoints
+
+    with st.expander(tr("Evidence by trip"), expanded=len(evidence) > 1):
+        st.caption(tr("Trips in the same cyclic component can have different paths. "
+                      "The listed links and intervention targets connect trips to recorded violations."))
+        selected = st.selectbox(tr("Focus on a trip"), [None, *range(len(evidence))],
+                                format_func=trip_label, key=f"trip-evidence-{scenario_key}")
+        if selected is None:
+            return
+        item = evidence[selected]
+        if item.cycle:
+            st.caption(tr("Cyclic component {number}", number=item.cyclic_component))
+            st.write(" → ".join(item.cycle.event_ids))
+        else:
+            st.caption(tr("No cycle witness for this trip."))
+        for title, numbers in (("Violations linked to the route", item.route_violations),
+                               ("Violations involving an intervention target", item.intervention_violations)):
+            if numbers:
+                st.caption(f"{tr(title)} · {', '.join(map(str, numbers))}")
+        numbers = sorted(set(item.route_violations) | set(item.intervention_violations))
+        if not numbers:
+            st.caption(tr("No recorded violation linked to this trip."))
+        violations = tuple(report.violations[number - 1] for number in numbers)
+        nodes = {item.departure, item.arrival}
+        if item.cycle:
+            nodes.update(item.cycle.event_ids)
+        nodes.update(event for violation in violations for event in violation.event_ids)
+        shown = graph.subgraph(nodes)
+        if len(shown) <= 24 and shown.number_of_edges() <= 100:
+            selected_report = replace(report, cycles=(item.cycle,) if item.cycle else (), violations=violations)
+            show_graph(shown, selected_report, layout=layout_timeline(shown, chronological=chronological))
+        else:
+            st.caption(tr("This trip exceeds the graph display limit. The JSON report includes its full evidence."))
+        for number, violation in zip(numbers, violations, strict=True):
+            st.caption(tr("Violation {number}", number=number))
+            show_violation(graph, violation)
+
+
 def show_detection(scenario, scenario_key, chronological):
     graph = scenario.graph
     report, metrics = scenario_detection(scenario, scenario_key)
@@ -278,6 +326,11 @@ def show_detection(scenario, scenario_key, chronological):
     else:
         st.write(tr("No causal cycle found."))
     st.caption(tr("{count} strongly connected components in the full timeline", count=len(report.components)))
+    cached_key, evidence = st.session_state.get("travel-evidence", (None, ()))
+    if cached_key != scenario_key:
+        evidence = explain_travel(graph, report)
+        st.session_state["travel-evidence"] = (scenario_key, evidence)
+    show_trip_evidence(graph, report, evidence, scenario_key, chronological)
     st.subheader(tr("Consistency violations"))
     if not report.violations:
         st.write(tr("No consistency violations found."))
@@ -311,7 +364,7 @@ def show_detection(scenario, scenario_key, chronological):
     else:
         for item in report.violations:
             show_violation(graph, item)
-    st.download_button(tr("Download detection report"), scenario_report(scenario, report, metrics),
+    st.download_button(tr("Download detection report"), scenario_report(scenario, report, metrics, travel_evidence=evidence),
                        "detection-report.json", "application/json")
     st.button(tr("Open Timeline Repair"), on_click=lambda: st.session_state.update(workspace="Timeline Repair"))
 
@@ -702,10 +755,11 @@ def show_dashboard(scenario, key, name):
                          on_click=lambda: st.session_state.update(workspace="Timeline Repair"))
 
     st.subheader(tr("Demonstration scenarios"))
-    for panel, (title, filename, description) in zip(st.columns(3), (
+    for panel, (title, filename, description) in zip(st.columns(4), (
         ("Grandfather Paradox", "grandfather_paradox.json", "Inspect the conflict between birth and ancestry."),
         ("Consistent Loop", "consistent_loop.json", "Follow a cycle that satisfies the declared rules."),
         ("Repair Trade-off", "repair_tradeoff.json", "Compare Greedy and Branch-and-Bound costs."),
+        ("Overlapping trips", "overlapping_trips.json", "Follow two paths through a shared archive event."),
     ), strict=True):
         with panel:
             st.button(tr(title), on_click=open_demo, args=(filename,))

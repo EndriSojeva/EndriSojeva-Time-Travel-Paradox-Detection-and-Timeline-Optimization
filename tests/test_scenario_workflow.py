@@ -150,6 +150,24 @@ def test_report_preserves_input_proof_and_exact_cost():
     assert report["repair"]["alternatives"][0]["edits"][0]["operation"] == "prevent_travel"
 
 
+def test_one_joint_repair_beats_cutting_both_dependencies_in_overlapping_trips():
+    scenario = load_scenario(EXAMPLE.with_name("overlapping_trips.json"))
+    joint = repair_timeline(scenario.graph, scenario.constraints, edits=scenario.repair_edits,
+                            limits=SearchLimits(max_alternatives=1))
+    separate = repair_timeline(scenario.graph, scenario.constraints, edits=scenario.repair_edits[2:],
+                               limits=SearchLimits(max_alternatives=1))
+    assert joint.optimality_proven and joint.best.total_cost == 2
+    assert len(joint.best.edits) == 1 and joint.best.edits[0].operation == "prevent_travel"
+    assert separate.optimality_proven and separate.best.total_cost == 6 and len(separate.best.edits) == 2
+    metrics = WorkloadMetrics(0.001, 256, 1024)
+    payload = json.loads(scenario_report(scenario, joint.initial_report, metrics, repair=joint, measurement=metrics))
+    original = payload["detection"]["travel_evidence"]
+    assert [item["action_id"] for item in original] == ["trip_a", "trip_b"]
+    assert original[0]["intervention_violations"] == [1, 2]
+    remaining, = payload["repair"]["alternatives"][0]["validation"]["travel_evidence"]
+    assert remaining["action_id"] == "trip_b" and remaining["cycle"] is not None
+
+
 def test_dashboard_demo_navigation_and_results_are_scenario_specific():
     app = AppTest.from_file(str(APP), default_timeout=60).run()
     app.file_uploader[0].set_value(("intervention.json", EXAMPLE.read_bytes(), "application/json")).run()
