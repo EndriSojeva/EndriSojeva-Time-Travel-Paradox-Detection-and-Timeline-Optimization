@@ -188,6 +188,9 @@ def test_language_switch_keeps_the_active_scenario_and_repair():
     app.sidebar.selectbox(key="ui-language").set_value("sq").run()
     assert not app.exception and app.title[0].value == "Zbulimi i paradokseve"
     assert "Jokonsistente" in app.error[0].value
+    assert any("Një udhëtim ndryshon mbijetesën" in item.value for item in app.markdown)
+    assert any("Shkaku i saj i deklaruar" in item.value for item in app.markdown)
+    assert "Paraardhësi mbijeton" in set(app.dataframe[0].value["Ngjarja"])
     assert app.selectbox(key="example-widget").value == "intervention_repair.json"
     next(button for button in app.button if button.label == "Hap riparimin e vijës kohore").click().run()
     next(button for button in app.button if button.label == "Gjej riparimet").click().run()
@@ -196,6 +199,7 @@ def test_language_switch_keeps_the_active_scenario_and_repair():
     app.sidebar.selectbox(key="ui-language").set_value("en").run()
     assert not app.exception and app.title[0].value == "Timeline Repair"
     assert next(metric.value for metric in app.metric if metric.label == "Total repair cost") == "2"
+    assert any("its declared cause" in item.value for item in app.markdown)
 
 
 def test_repair_compares_three_algorithms_for_the_active_scenario():

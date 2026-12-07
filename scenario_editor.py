@@ -5,7 +5,7 @@ from copy import deepcopy
 
 import streamlit as st
 
-from ui_language import formatter, tr
+from ui_language import formatter, input_error, tr
 
 from timetravel.models import EventStatus, RelationKind
 from timetravel.repair import EditKind
@@ -131,14 +131,16 @@ def show_editor(scenario):
         return
     revision = st.session_state["editor-revision"]
     with st.form(f"scenario-details-{revision}"):
-        description = st.text_input(tr("Scenario description"), draft["description"])
+        display_description = tr(draft["description"])
+        description = st.text_input(tr("Scenario description"), display_description)
         ids = [event["id"] for event in draft["events"]]
         required = st.text_input(tr("Required event IDs (comma separated)"), ", ".join(draft.get("required_events", [])))
         protected = st.multiselect(tr("Protected event IDs"), ids,
                                    default=[event for event in draft.get("protected_events", []) if event in ids])
         custom = st.checkbox(tr("Use a custom repair catalog"), value="repair_edits" in draft)
         if st.form_submit_button(tr("Save scenario settings")):
-            draft.update(description=description, required_events=[item.strip() for item in required.split(",")
+            draft.update(description=draft["description"] if description == display_description else description,
+                         required_events=[item.strip() for item in required.split(",")
                          if item.strip()], protected_events=protected)
             if custom:
                 draft.setdefault("repair_edits", [])
@@ -173,7 +175,7 @@ def show_editor(scenario):
                 draft[collection] = rows
                 save_draft(draft)
             except ValueError as error:
-                st.error(str(error))
+                st.error(tr("Cannot save record. {error}", error=input_error(error)))
     else:
         st.info(tr("Enable the custom repair catalog in scenario settings to enter repair options."))
     candidate = {**draft, "event_count": len(draft["events"])}
@@ -184,7 +186,7 @@ def show_editor(scenario):
     try:
         parse_scenario(content)
     except (ValueError, TypeError) as error:
-        st.error(tr("Draft validation: {error}", error=error))
+        st.error(tr("Draft validation: {error}", error=input_error(error)))
         return
     def activate():
         st.session_state["edited-scenario"] = content.encode("utf-8")
