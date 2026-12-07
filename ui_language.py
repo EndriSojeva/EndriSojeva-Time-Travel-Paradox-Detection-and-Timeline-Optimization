@@ -311,6 +311,7 @@ ALBANIAN = {
     "Declared prerequisite": "Parakusht i deklaruar",
     "Cycle witness (thick)": "Dëshmi e ciklit (vijë e trashë)",
     "Conflict event": "Ngjarje në konflikt",
+    "No events in this view": "Kjo pamje nuk ka ngjarje",
     "Event": "Ngjarja",
     "Time": "Koha",
     "Protected": "E mbrojtur",

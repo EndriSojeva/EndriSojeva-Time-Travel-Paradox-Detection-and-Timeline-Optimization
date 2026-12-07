@@ -4,13 +4,14 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import networkx as nx
 import pytest
+from matplotlib.patches import FancyArrowPatch
 from streamlit.testing.v1 import AppTest
 
 from timetravel.graph import build_graph
 from timetravel.algorithms.kosaraju import kosaraju_components
 from timetravel.algorithms.tarjan import strongly_connected_components
-from timetravel.models import Event
-from timetravel.operations import remove_event, reschedule_event
+from timetravel.models import CausalRelation, Event
+from timetravel.operations import remove_event, reschedule_event, travel_to_past
 from timetravel.visualization import draw_timeline, layout_timeline
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,15 +59,32 @@ def test_comparison_keeps_positions_of_unchanged_events(chronological):
         assert before["a"][0] == before["b"][0] and before["a"][1] != before["b"][1]
         assert before["a"][0] < after["c"][0] < before["c"][0]
         assert before["c"][1] == after["c"][1]
-    figures = [draw_timeline(state, layout=layout) for state in (original, repaired)]
+    figures = [draw_timeline(original, layout=layout, removed_nodes=["b"]),
+               draw_timeline(repaired, layout=layout)]
     try:
         assert figures[0].axes[0].get_xlim() == figures[1].axes[0].get_xlim()
         assert figures[0].axes[0].get_ylim() == figures[1].axes[0].get_ylim()
+        assert figures[0].axes[0].get_position().bounds == figures[1].axes[0].get_position().bounds
         if chronological:
             assert [label.get_text() for label in figures[1].axes[0].get_xticklabels()] == ["1919", "1970", "2020"]
     finally:
         for figure in figures:
             plt.close(figure)
+
+
+def test_selected_time_travel_stays_dashed_without_duplicating_the_arrow():
+    original = build_graph([Event("a", "Past", 1900), Event("b", "Later", 2000)],
+                           [CausalRelation("a", "b")])
+    graph = travel_to_past(original, "trip", "b", "a").graph
+    figure = draw_timeline(graph, evidence_edges=[("b", "a")], prerequisites=[("a", "b")])
+    try:
+        arrow_styles = [patch.get_linestyle() for patch in figure.axes[0].patches
+                        if isinstance(patch, FancyArrowPatch)]
+        assert len(arrow_styles) == 3
+        assert (0, (5, 3)) in arrow_styles
+        assert "dotted" in arrow_styles
+    finally:
+        plt.close(figure)
 
 
 def test_streamlit_focus_filters_the_graph_and_details_then_restores_full_view():
