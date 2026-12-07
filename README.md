@@ -32,9 +32,10 @@ Other Python versions supported by `pyproject.toml` can use the same install
 command without the Windows constraints file.
 
 The sidebar's **Gjuha / Language** selector switches between English and
-Albanian. The current scenario and computed results stay active. JSON field
-names, user-entered scenario text, and published benchmark artifacts retain
-their original language and format.
+Albanian. The active scenario and results stay in place. Built-in examples,
+constraint explanations, controls and result tables are localized for display.
+JSON fields, user-entered text and published benchmark files retain their
+original language and format.
 
 Use **Custom timeline (JSON)** in the sidebar to load a scenario across Graph
 Builder, Paradox Detection and Timeline Repair. Start from a file under

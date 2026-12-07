@@ -15,7 +15,7 @@ import networkx as nx
 import pandas as pd
 import streamlit as st
 
-from ui_language import formatter, tr
+from ui_language import formatter, in_albanian, input_error, tr, trace_action
 
 import scenario_editor
 from timetravel.algorithms.dfs import find_cycle
@@ -47,13 +47,22 @@ def show_figure(figure):
 
 
 def localized_table(rows):
-    return pd.DataFrame(rows).rename(columns=tr)
+    data = pd.DataFrame(rows)
+    if in_albanian():
+        for field in ("Status", "Operation", "Reason"):
+            if field in data:
+                data[field] = data[field].map(lambda value: tr(value) if isinstance(value, str) else value)
+    return data.rename(columns=tr)
 
 
 def show_graph(graph, report=None, *, layout, protected=(), changed=(), removed=(), violation=None):
     violations = (violation,) if violation is not None else report.violations if report else ()
     problems = {event for item in violations for event in item.event_ids}
     cycle_edges = {relation for cycle in report.cycles for relation in cycle.relations} if report and not violation else set()
+    if in_albanian():
+        graph = graph.copy()
+        for details in graph.nodes.values():
+            details["label"] = tr(details["label"])
     figure = draw_timeline(graph, problem_nodes=problems, cycle_edges=cycle_edges, layout=layout,
                            protected_nodes=protected, changed_nodes=changed, removed_nodes=removed,
                            evidence_edges=violation.relations if violation else (),
@@ -102,8 +111,8 @@ def show_event_details(graph):
     if not graph:
         return
     with st.expander(tr("Event details ({count})", count=len(graph))):
-        st.dataframe(localized_table([{"ID": node, "Event": data["label"], "Time": str(data["time"]),
-                       "Location": data.get("location"), "Status": data.get("status")}
+        st.dataframe(localized_table([{"ID": node, "Event": tr(data["label"]), "Time": str(data["time"]),
+                       "Location": tr(data.get("location")), "Status": data.get("status")}
                       for node, data in sorted(graph.nodes(data=True), key=lambda item: (item[1]["time"], item[0]))]),
                      hide_index=True)
 
@@ -123,9 +132,9 @@ def show_run_metrics(label, metrics):
     python_peak = "N/A" if metrics.peak_python_bytes is None else f"{metrics.peak_python_bytes / 1024:.2f} KiB"
     resident = "N/A" if metrics.peak_resident_bytes is None else f"{metrics.peak_resident_bytes / 1024**2:.2f} MiB"
     second.metric(tr("{label} Python peak", label=tr(label)), python_peak,
-                  help="Peak Python allocations in a separate traced replay under the same limits.")
+                  help=tr("Peak Python allocations in a separate traced replay under the same limits."))
     third.metric(tr("{label} resident peak", label=tr(label)), resident,
-                 help="Lifetime resident peak of the isolated process, including startup and input.")
+                 help=tr("Lifetime resident peak of the isolated process, including startup and input."))
 
 
 def scenario_detection(scenario, scenario_key):
@@ -136,11 +145,37 @@ def scenario_detection(scenario, scenario_key):
     return cached_result
 
 
+def violation_explanation(graph, item):
+    if not in_albanian():
+        return item.explanation
+
+    def status(node):
+        return tr(graph.nodes[node].get("status", "occurred") if node in graph else "missing")
+
+    if item.rule == "causal_prerequisite":
+        cause, event = item.event_ids
+        return f"Ngjarja {event} figuron si e kryer. Shkaku i saj i deklaruar, {cause}, ka statusin «{status(cause)}»."
+    if item.prerequisite:
+        required, event = item.prerequisite
+        return f"Ngjarja {event} figuron si e kryer dhe kërkon ngjarjen {required}, me status «{status(required)}»."
+    if item.state_conflict:
+        return "Ngjarjet deklarojnë vlera të papajtueshme për të njëjtin atribut në të njëjtën kohë."
+    if item.rule == "required_event":
+        event, = item.event_ids
+        return f"Ngjarja e detyrueshme {event} ka statusin «{status(event)}»."
+    if item.rule == "active_travel":
+        departure, arrival = item.event_ids
+        return (f"Udhëtimi aktiv nga {departure} në {arrival} kërkon që nisja dhe mbërritja të jenë të kryera "
+                "dhe që lidhja e udhëtimit të jetë e regjistruar.")
+    return item.explanation
+
+
 def show_violation(graph, item):
-    st.markdown(f"**{item.kind.value.title()} · `{item.rule}`**")
-    st.write(item.explanation)
+    rule = tr(item.rule.replace("_", " ")) if in_albanian() else item.rule
+    st.markdown(f"**{tr(item.kind.value.title())} · `{rule}`**")
+    st.write(violation_explanation(graph, item))
     st.caption(tr("Events: ") + ", ".join(
-        f"{event} ({graph.nodes[event]['label']})" if event in graph else f"{event} (missing)"
+        f"{event} ({tr(graph.nodes[event]['label'])})" if event in graph else f"{event} ({tr('missing')})"
         for event in item.event_ids))
     if item.relations:
         st.caption(tr("Relations: ") + ", ".join(f"{source} → {target}" for source, target in item.relations))
@@ -166,10 +201,10 @@ def show_interventions(graph):
             outcome = "Target removed"
         else:
             outcome = "Applied"
-        changes = [f"status = {effect.status}"] if effect.status is not None else []
+        changes = [tr("status = {status}", status=tr(effect.status))] if effect.status is not None else []
         if effect.state_changes is not None:
             facts = ", ".join(f"{item.entity}.{item.attribute} = {item.value}" for item in effect.state_changes)
-            changes.append(f"state changes = {facts or 'none'}")
+            changes.append(tr("state changes = {facts}", facts=facts or tr("none")))
         rows.append({"Trip": action.id, "Event": effect.event_id, "Effect": ", ".join(changes), "Status": outcome})
     with st.expander(tr("Intervention effects")):
         st.dataframe(localized_table(rows), hide_index=True)
@@ -188,7 +223,7 @@ def show_detection(scenario, scenario_key, chronological):
         if index is None:
             return translate("All violations")
         item = report.violations[index]
-        return f"{index + 1}. {item.rule.replace('_', ' ')} · {', '.join(item.event_ids)}"
+        return f"{index + 1}. {translate(item.rule.replace('_', ' '))} · {', '.join(item.event_ids)}"
 
     focus = st.selectbox(tr("Focus on a violation"), [None, *range(len(report.violations))],
                          format_func=focus_label, key=f"violation-{scenario_key}") if report.violations else None
@@ -270,7 +305,7 @@ def show_detection(scenario, scenario_key, chronological):
                               tr("Its declared intervention {detail}.", detail=detail)))
             steps.append(tr("The consistency rule evaluates the resulting facts."))
             st.markdown("\n".join(f"{index}. {step}" for index, step in enumerate(steps, 1)))
-        states = [f"{event} = {graph.nodes[event]['status'] if event in graph else 'missing'}"
+        states = [f"{event} = {tr(graph.nodes[event]['status'] if event in graph else 'missing')}"
                   for event in violation.event_ids]
         st.caption(tr("Recorded event states: ") + " · ".join(states))
         show_violation(graph, violation)
@@ -287,9 +322,9 @@ def show_pruning(metrics, limit_reason):
     raw_share = metrics.raw_prefix_space_pruned_pct
     left, right = st.columns(2)
     left.metric(tr("Exact decisions pruned"), "N/A" if decision_share is None else f"{decision_share:.2f}%",
-                help="Cost-bound and dominance cuts divided by those cuts plus exact expansions.")
+                help=tr("Cost-bound and dominance cuts divided by those cuts plus exact expansions."))
     right.metric(tr("Raw prefix space pruned"), "N/A" if raw_share is None else f"{raw_share:.2f}%",
-                 help="Skipped descendants divided by all nonempty ordered prefixes. Available for small catalogs.")
+                 help=tr("Skipped descendants divided by all nonempty ordered prefixes. Available for small catalogs."))
     if limit_reason:
         st.caption(tr("Pruning shares describe decisions observed before the search limit."))
 
@@ -321,9 +356,9 @@ def show_repair(scenario, filename, chronological):
         seconds = second.number_input(tr("Max search seconds"), min_value=0.0, max_value=60.0, value=5.0)
         alternatives = third.number_input(tr("Max alternatives returned"), min_value=1, max_value=10, value=3)
         explored = fourth.number_input(tr("Max alternatives explored"), min_value=0, max_value=50_000, value=5_000)
-        trace = st.checkbox(tr("Record a search tree"), help="Records up to 30 decisions in Branch-and-Bound.")
+        trace = st.checkbox(tr("Record a search tree"), help=tr("Records up to 30 decisions in Branch-and-Bound."))
         width = st.number_input(tr("Beam width"), min_value=1, max_value=32, value=4,
-                                help="Maximum partial timelines retained per level in Beam Search.")
+                                help=tr("Maximum partial timelines retained per level in Beam Search."))
         submitted = st.form_submit_button(tr("Find repairs"))
         compare = st.form_submit_button(tr("Compare all three algorithms"))
     if submitted or compare:
@@ -443,7 +478,7 @@ def show_search_trace(result):
         if result.best and not any(node.path == trace.best_path and node.status == "solution" for node in trace.nodes):
             st.caption(tr("The best repair was found outside the recorded exact-search nodes."))
         st.dataframe(localized_table([
-            {"Node": i, "Edit": node.action,
+            {"Node": i, "Edit": trace_action(node.action),
              "Status": ("best solution" if node.path == trace.best_path and node.status == "solution" else node.status),
              "Lower bound": str(node.lower_bound) if node.lower_bound is not None else None,
              "Upper bound": str(node.upper_bound) if node.upper_bound is not None else None, "Reason": node.reason}
@@ -456,10 +491,11 @@ def show_live_comparison(upload, edited, use_edited):
     try:
         scenario, key, name = select_scenario(upload, edited, use_edited, show_picker=True)
     except (ValueError, OSError, RecursionError) as error:
-        st.error(tr("Cannot load timeline: {error}", error=error))
+        st.error(tr("Cannot load timeline: {error}", error=input_error(error)))
         return
     graph = scenario.graph
-    st.caption(f"{name} · {len(graph)} events · {graph.number_of_edges()} relations")
+    st.caption(f"{tr(name)} · " + tr("{events} events · {relations} causal relations",
+                                     events=len(graph), relations=graph.number_of_edges()))
     st.caption(tr("DFS returns one cycle witness. Tarjan and Kosaraju return the full SCC partition."))
     if st.button(tr("Run traversal comparison")):
         reference = {frozenset(component) for component in nx.strongly_connected_components(graph)}
@@ -522,7 +558,16 @@ def show_benchmarks(section):
         if "alternatives_explored_median" in data:
             columns.insert(5, "alternatives_explored_median")
         st.dataframe(localized_table(data[data["suite"] == "repair"][columns]), hide_index=True)
-        st.image(str(reference / "figures" / "repair_costs.png"))
+        if in_albanian():
+            costs = data.loc[(data["suite"] == "repair") & data["cost_median"].notna(),
+                             ["scenario", "algorithm", "cost_median"]].copy()
+            if not costs.empty:
+                costs["scenario"] = costs["scenario"].map(lambda name: tr(f"{name}.json"))
+                chart = costs.rename(columns={"scenario": "Skenari", "algorithm": "Algoritmi",
+                                              "cost_median": tr("Cost (units)")})
+                st.bar_chart(chart, x="Skenari", y=tr("Cost (units)"), color="Algoritmi", stack=False)
+        else:
+            st.image(str(reference / "figures" / "repair_costs.png"))
         st.caption(tr("A missing cost indicates that no feasible result was returned. A capped search does not prove optimality."))
     else:
         suite = st.selectbox(tr("Benchmark suite"), ["detection", "repair"],
@@ -555,7 +600,8 @@ def show_benchmarks(section):
             st.dataframe(localized_table(shown), hide_index=True)
             st.download_button(tr("Download filtered results"), shown.to_csv(index=False),
                                f"{suite}-performance.csv", "text/csv")
-        with st.expander(tr("Published reference figures")):
+        with st.expander(tr("Original reference figures (English)" if in_albanian() else
+                            "Published reference figures")):
             for name in ("detection_scaling", "repair_search", "optimization_comparison"):
                 path = reference / "figures" / f"{name}.png"
                 if path.is_file():
@@ -579,7 +625,7 @@ def select_scenario(upload, edited, use_edited, *, show_picker):
         if show_picker:
             if "example-widget" not in st.session_state:
                 st.session_state["example-widget"] = name
-            name = st.selectbox(tr("Illustrative scenario"), names, key="example-widget")
+            name = st.selectbox(tr("Illustrative scenario"), names, key="example-widget", format_func=formatter())
             st.session_state["selected-example"] = name
         content = (examples / name).read_bytes()
     return parse_scenario(content), sha256(content).hexdigest(), name
@@ -606,7 +652,7 @@ def start_draft():
 def show_dashboard(scenario, key, name):
     if scenario:
         st.subheader(tr("Active scenario · {name}", name=tr(name)))
-        st.write(scenario.description)
+        st.write(tr(scenario.description))
         graph = scenario.graph
         events, relations, travel = st.columns(3)
         events.metric(tr("Events"), len(graph))
@@ -679,7 +725,7 @@ with st.sidebar.expander(tr("Import a custom scenario")):
 edited = st.session_state.get("edited-scenario")
 use_edited = edited is not None and st.sidebar.checkbox(tr("Use edited scenario"), key="use-edited-scenario")
 st.title(tr(section))
-st.caption("Endri Sojeva · Time Travel Paradox Detection and Timeline Optimization")
+st.caption(tr("Endri Sojeva · Time Travel Paradox Detection and Timeline Optimization"))
 if section in ("Dashboard", "Graph Builder", "Paradox Detection", "Timeline Repair"):
     try:
         scenario, scenario_key, name = select_scenario(upload, edited, use_edited, show_picker=section != "Dashboard")
@@ -688,7 +734,7 @@ if section in ("Dashboard", "Graph Builder", "Paradox Detection", "Timeline Repa
         elif upload is not None:
             st.caption(tr("Uploaded timeline: {name}", name=name))
     except (ValueError, OSError, RecursionError) as error:
-        st.error(tr("Cannot load timeline: {error}", error=error))
+        st.error(tr("Cannot load timeline: {error}", error=input_error(error)))
         if section == "Graph Builder":
             scenario_editor.show_editor(None)
         elif section == "Dashboard":
@@ -698,7 +744,7 @@ if section in ("Dashboard", "Graph Builder", "Paradox Detection", "Timeline Repa
         show_dashboard(scenario, scenario_key, name)
         st.stop()
     graph = scenario.graph
-    st.write(scenario.description)
+    st.write(tr(scenario.description))
     st.caption(tr("{events} events · {relations} causal relations",
                   events=graph.number_of_nodes(), relations=graph.number_of_edges()))
     style = st.radio(tr("Graph layout"), ["Chronological", "Causal structure"], horizontal=True,

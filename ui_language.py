@@ -1,9 +1,92 @@
 """Session-local translations for the Streamlit interface."""
 
+from json import JSONDecodeError
+
 import streamlit as st
 
 
 ALBANIAN = {
+    "grandfather_paradox.json": "Paradoksi i gjyshit",
+    "consistent_loop.json": "Cikli konsistent",
+    "repair_tradeoff.json": "Krahasimi i kostove të riparimit",
+    "intervention_repair.json": "Ndërhyrja dhe riparimi",
+    "complex_timeline.json": "Vijë kohore komplekse",
+    "contradictory_timeline.json": "Vijë kohore me kundërthënie",
+    "multiple_paradoxes.json": "Disa cikle shkakësore",
+    "valid_timeline.json": "Vijë kohore e vlefshme",
+    **{f"Event {index}": f"Ngjarja {index}" for index in range(8)},
+    "Endri Sojeva · Time Travel Paradox Detection and Timeline Optimization": "Endri Sojeva · Zbulimi i paradokseve të udhëtimit në kohë dhe optimizimi i vijës kohore",
+    "A mixed graph for future constraint and repair experiments.": "Graf i përzier për të provuar kufizimet dhe riparimin.",
+    "Grandfather paradox: the traveler intervenes before their ancestor can survive to found the family, but their birth and departure are still recorded as having occurred.": "Paradoksi i gjyshit. Udhëtari pengon mbijetesën e paraardhësit, ndërsa lindja dhe nisja e tij figurojnë si të kryera.",
+    "A fictional information loop with compatible assertions about the same artifact.": "Cikël imagjinar informacioni me fakte të përputhshme për të njëjtin objekt.",
+    "A named trip changes the ancestor's survival. Preventing the trip withdraws the intervention and restores the original history.": "Një udhëtim ndryshon mbijetesën e paraardhësit. Parandalimi i udhëtimit tërheq ndërhyrjen dhe rikthen historinë fillestare.",
+    "Two reports assign incompatible values to one single-valued attribute at the same time. This fixture contains evidence for a future logical rule, and its graph is acyclic.": "Dy raporte japin vlera të papajtueshme për të njëjtin atribut në të njëjtën kohë. Grafi është pa cikle.",
+    "Two illustrative causal loops, not verified logical paradoxes.": "Dy cikle shkakësore për ilustrim.",
+    "A simple forward causal chain; logical validity awaits explicit rules.": "Zinxhir i thjeshtë shkakësor që ecën përpara në kohë.",
+    "Three independent state conflicts illustrate why a cheap first edit can cost more overall. All events are fictional reports at the same instant.": "Tri konflikte të pavarura tregojnë pse një ndryshim i parë i lirë mund të kushtojë më shumë në total. Raportet janë imagjinare dhe kanë të njëjtën kohë.",
+    "Ancestor survives to found the family": "Paraardhësi mbijeton dhe themelon familjen",
+    "Ancestor survives": "Paraardhësi mbijeton",
+    "Traveler is born": "Udhëtari lind",
+    "Traveler departs for the past": "Udhëtari niset drejt së kaluarës",
+    "Traveler prevents the ancestor's survival": "Udhëtari pengon mbijetesën e paraardhësit",
+    "Traveler departs": "Udhëtari niset",
+    "Traveler arrives in the past": "Udhëtari mbërrin në të kaluarën",
+    "Archive receives a chart": "Arkivi merr një hartë",
+    "Researcher returns the chart": "Studiuesi e kthen hartën",
+    "Archive": "Arkivi",
+    "Report says beacon is on": "Raporti thotë se sinjali është ndezur",
+    "Report says beacon is off": "Raporti thotë se sinjali është fikur",
+    "Combined report": "Raporti i përbashkët",
+    "Power report": "Raporti i furnizimit",
+    "Mode report": "Raporti i mënyrës së funksionimit",
+    "First signal report": "Raporti i parë i sinjalit",
+    "Second signal report": "Raporti i dytë i sinjalit",
+    "Untitled scenario": "Skenar pa titull",
+    "Peak Python allocations in a separate traced replay under the same limits.": "Kulmi i alokimeve Python gjatë përsëritjes me gjurmim dhe me të njëjtët kufij.",
+    "Lifetime resident peak of the isolated process, including startup and input.": "Kulmi i memories rezidente të procesit të izoluar, përfshirë nisjen dhe hyrjen.",
+    "Cost-bound and dominance cuts divided by those cuts plus exact expansions.": "Eliminimet nga kufiri i kostos dhe dominanca, pjesëtuar me shumën e tyre dhe zgjerimet ekzakte.",
+    "Skipped descendants divided by all nonempty ordered prefixes. Available for small catalogs.": "Pasardhësit e kapërcyer pjesëtuar me të gjitha prefikset e renditura joboshe. Matja vlen për katalogë të vegjël.",
+    "Records up to 30 decisions in Branch-and-Bound.": "Regjistron deri në 30 vendime të Branch-and-Bound.",
+    "Maximum partial timelines retained per level in Beam Search.": "Numri maksimal i vijave kohore të pjesshme që Beam Search ruan në çdo nivel.",
+    "causal prerequisite": "parakusht shkakësor",
+    "event precondition": "parakusht i ngjarjes",
+    "exclusive state": "gjendje të papajtueshme",
+    "required event": "ngjarje e detyrueshme",
+    "active travel": "udhëtim aktiv",
+    "Logical": "Logjike",
+    "Causal": "Shkakësore",
+    "missing": "mungon",
+    "Applied": "U zbatua",
+    "Withdrawn": "U tërhoq",
+    "Target removed": "Ngjarja e prekur u hoq",
+    "status = {status}": "statusi = {status}",
+    "state changes = {facts}": "ndryshimet e gjendjes = {facts}",
+    "Cost exceeds upper bound": "Kostoja tejkalon kufirin e sipërm",
+    "Better rank for equivalent state": "Gjendja e barasvlershme ka renditje më të mirë",
+    "No edits remain": "Nuk mbetën veprime ndryshimi",
+    "Edit rejected by model or protection": "Veprimi u refuzua nga modeli ose mbrojtja e ngjarjes",
+    "Unchanged timeline": "Vija kohore e pandryshuar",
+    "Feasible, above the retained cost bound": "E vlefshme, mbi kufirin e kostos së pranuar",
+    "Node": "Nyja",
+    "Edit": "Ndryshimi",
+    "Lower bound": "Kufiri i poshtëm",
+    "Upper bound": "Kufiri i sipërm",
+    "Reason": "Arsyeja",
+    "Median time (ms)": "Koha mediane (ms)",
+    "Median Python peak (KiB)": "Kulmi median i Python (KiB)",
+    "Median resident peak (MiB)": "Kulmi median rezident (MiB)",
+    "cost_median": "kostoja_mediane",
+    "proven_trials": "provat_me_minimum",
+    "candidates_explored_median": "mediana_e_tentativave",
+    "alternatives_explored_median": "mediana_e_alternativave",
+    "statuses": "statuset",
+    "correct_trials": "provat_e_sakta",
+    "correctly_detected_paradoxes_median": "mediana_e_paradokseve_të_gjetura_saktë",
+    "false_positive_paradoxes_median": "mediana_e_sinjaleve_të_gabuara",
+    "missed_paradoxes_median": "mediana_e_paradokseve_të_pazbuluara",
+    "Original reference figures (English)": "Figurat referuese origjinale (anglisht)",
+    "Cost (units)": "Kostoja (njësi)",
+    "Cannot save record. {error}": "Regjistrimi nuk u ruajt. {error}",
     "Workspace": "Hapësira e punës",
     "Dashboard": "Paneli kryesor",
     "Graph Builder": "Ndërtimi i grafit",
@@ -295,3 +378,24 @@ def formatter():
     """Bind widget labels to the current language when the widget is created."""
     translations = ALBANIAN if st.session_state.get("ui-language") == "sq" else {}
     return lambda text: translations.get(text, text)
+
+
+def in_albanian():
+    return st.session_state.get("ui-language") == "sq"
+
+
+def input_error(error):
+    if in_albanian() and isinstance(error, JSONDecodeError):
+        return f"JSON-i është i pasaktë te rreshti {error.lineno}, kolona {error.colno}."
+    return tr(str(error))
+
+
+def trace_action(action):
+    if not in_albanian() or action == "Original timeline":
+        return tr(action)
+    for operation in ("remove_event", "modify_event", "reschedule_event", "remove_relation",
+                      "modify_relation", "cancel_travel", "prevent_travel"):
+        prefix = operation.replace("_", " ").title() + " "
+        if action.startswith(prefix):
+            return f"{tr(operation)} · {action[len(prefix):]}"
+    return action
