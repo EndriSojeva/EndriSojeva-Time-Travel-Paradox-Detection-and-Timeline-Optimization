@@ -10,6 +10,7 @@ from statistics import median
 from subprocess import SubprocessError
 from time import perf_counter
 
+import altair as alt
 import matplotlib.pyplot as plt
 import networkx as nx
 import pandas as pd
@@ -27,20 +28,15 @@ from timetravel.operations import TravelStatus
 from timetravel.repair import RAW_PREFIX_LIMIT, RepairStatus, SearchLimits, default_edits, repair_timeline
 from timetravel.reporting import scenario_report
 from timetravel.scenarios import parse_scenario
-from timetravel.visualization import conflict_subgraph, draw_search_tree, draw_timeline, layout_timeline
+from timetravel.visualization import (
+    CYCLE, PREREQUISITE, TRAVEL, conflict_subgraph, draw_search_tree, draw_timeline, layout_timeline,
+)
 
 
 def show_figure(figure):
     try:
-        for axis in figure.axes:
-            axis.set_xlabel(tr(axis.get_xlabel()))
-            axis.set_title(tr(axis.get_title()))
-            legend = axis.get_legend()
-            if legend is not None:
-                for label in legend.get_texts():
-                    label.set_text(tr(label.get_text()))
         with BytesIO() as image:
-            figure.savefig(image, format="png", dpi=200)
+            figure.savefig(image, format="png", dpi=180)
             st.image(image.getvalue())
     finally:
         plt.close(figure)
@@ -59,15 +55,18 @@ def show_graph(graph, report=None, *, layout, protected=(), changed=(), removed=
     violations = (violation,) if violation is not None else report.violations if report else ()
     problems = {event for item in violations for event in item.event_ids}
     cycle_edges = {relation for cycle in report.cycles for relation in cycle.relations} if report and not violation else set()
-    if in_albanian():
-        graph = graph.copy()
-        for details in graph.nodes.values():
-            details["label"] = tr(details["label"])
     figure = draw_timeline(graph, problem_nodes=problems, cycle_edges=cycle_edges, layout=layout,
                            protected_nodes=protected, changed_nodes=changed, removed_nodes=removed,
                            evidence_edges=violation.relations if violation else (),
-                           prerequisites=(violation.prerequisite,) if violation and violation.prerequisite else ())
+                           prerequisites=(violation.prerequisite,) if violation and violation.prerequisite else (),
+                           translate=tr)
     show_figure(figure)
+
+
+def comparison_panels(layout):
+    if len(layout.timestamps) > 6 or len({node for node, _ in layout.positions}) > 8:
+        return st.container(), st.container()
+    return st.columns(2)
 
 
 def graph_scope(graph, report, *others, changed=()):
@@ -254,7 +253,7 @@ def show_detection(scenario, scenario_key, chronological):
             st.session_state["detection-baseline"] = (scenario_key, baseline_graph, baseline_report)
         before = baseline_graph.subgraph(shown.nodes)
         layout = layout_timeline(before, shown, chronological=chronological)
-        left, right = st.columns(2)
+        left, right = comparison_panels(layout)
         for panel, title, state, state_report, selected in (
             (left, "Before effects", before, baseline_report, None),
             (right, "After effects", shown, report, violation),
@@ -455,7 +454,7 @@ def show_repair(scenario, filename, chronological):
     edited = set(alternative.changed_events) | {event for edge in alternative.changed_relations for event in edge}
     before, after = graph_scope(graph, report, alternative.graph, changed=edited)
     shared_layout = layout_timeline(before, after, chronological=chronological)
-    left, right = st.columns(2)
+    left, right = comparison_panels(shared_layout)
     with left:
         st.markdown(tr("**Original**"))
         show_graph(before, report, layout=shared_layout, protected=used_protection, changed=edited, removed=removed)
@@ -470,7 +469,7 @@ def show_repair(scenario, filename, chronological):
 def show_search_trace(result):
     trace = result.trace
     with st.expander(tr("Branch-and-Bound search tree")):
-        show_figure(draw_search_tree(trace))
+        show_figure(draw_search_tree(trace, translate=tr))
         if trace.truncated:
             st.caption(tr("The tree shows the first 30 recorded decisions. The counters describe the full search."))
         if trace.greedy_upper_bound is not None:
@@ -587,9 +586,24 @@ def show_benchmarks(section):
             if "peak_resident_mib" in memory_columns:
                 measurements["Resident peak (MiB)"] = "peak_resident_mib"
             metric = st.selectbox(tr("Chart metric"), list(measurements), format_func=formatter(), key="benchmark-metric")
-            chart = filtered.rename(columns={measurements[metric]: tr(metric),
-                                              "events": tr("Events"), "algorithm": tr("Algorithm")})
-            st.scatter_chart(chart, x=tr("Events"), y=tr(metric), color=tr("Algorithm"))
+            units = measurements[metric]
+            points = filtered[["scenario", "events", "relations", "algorithm", units]].dropna().copy()
+            points["scenario"] = points["scenario"].map(lambda name: tr(f"{name}.json"))
+            colors = alt.Scale(domain=["dfs", "tarjan", "detector", "greedy", "branch_and_bound"],
+                               range=[CYCLE, TRAVEL, PREREQUISITE, "#a34b17", "#a33260"])
+            chart = alt.Chart(points).mark_circle(size=105, opacity=0.8, stroke="white", strokeWidth=1).encode(
+                x=alt.X("events:Q", title=tr("Events"), axis=alt.Axis(format="d", tickMinStep=1)),
+                y=alt.Y(f"{units}:Q", title=tr(metric)),
+                color=alt.Color("algorithm:N", title=tr("Algorithm"), scale=colors),
+                tooltip=[
+                    alt.Tooltip("scenario:N", title=tr("scenario")),
+                    alt.Tooltip("algorithm:N", title=tr("Algorithm")),
+                    alt.Tooltip("events:Q", title=tr("Events"), format="d"),
+                    alt.Tooltip("relations:Q", title=tr("Relations"), format="d"),
+                    alt.Tooltip(f"{units}:Q", title=tr(metric), format=".3f"),
+                ],
+            ).properties(height=320)
+            st.altair_chart(chart)
             columns = ["scenario", "algorithm", "events", "relations", "runtime_ms", *memory_columns]
             details = ("correct_trials", "correctly_detected_paradoxes_median", "false_positive_paradoxes_median",
                        "missed_paradoxes_median") if suite == "detection" else (
