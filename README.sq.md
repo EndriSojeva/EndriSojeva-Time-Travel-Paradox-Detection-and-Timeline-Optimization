@@ -56,6 +56,8 @@ Përdor mjedisin Python të projektit për skedarët te [`notebooks/`](notebooks
 
 Ekzekutoji nga dosja kryesore. Profilet `comparison` dhe `smoke` përdorin ngarkesa më të vogla. [Matjet e referencës](results/reference/) përmbajnë provat individuale, përmbledhjet statistikore, të dhënat për burimin dhe figurat. Git i përjashton përsëritjet e papublikuara. Shih [metodologjinë](docs/sq/methodology.md) dhe [krahasimin para dhe pas optimizimit](docs/sq/optimization_results.md).
 
+[Eksperimenti i zgjeruar i shkallëzimit](docs/sq/scaling_results.md) krahason dy commit-e me grafe të rralla deri në 100 000 ngjarje dhe riparime me konflikte të ndërthurura.
+
 ## Organizimi i projektit
 
 - [`src/timetravel/`](src/timetravel/) përmban modelin, operacionet me kopjim, zbulimin strukturor dhe logjik, algoritmet e riparimit dhe vizualizimin. Streamlit dhe notebook-et përdorin të njëjtën paketë.

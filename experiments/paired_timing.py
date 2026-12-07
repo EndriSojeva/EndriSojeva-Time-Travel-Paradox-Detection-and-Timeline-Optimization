@@ -18,14 +18,15 @@ from timetravel.detection import detect_paradoxes
 from timetravel.repair import repair_timeline
 
 
-def worker():
-    examples = Path("data/examples")
+def worker(profile="full"):
+    examples = (Path(__file__).resolve().parents[1] / "data" / "examples"
+                if profile == "scaling" else Path("data/examples"))
     calls = {}
-    for name, _, graph, rules, *_ in _detection_workloads("full", examples):
+    for name, _, graph, rules, *_ in _detection_workloads(profile, examples):
         calls[name, "dfs"] = partial(find_cycle, graph)
         calls[name, "tarjan"] = partial(strongly_connected_components, graph)
         calls[name, "detector"] = partial(detect_paradoxes, graph, rules)
-    for name, _, graph, rules, edits, protected, limits, _ in _repair_cases("full", examples):
+    for name, _, graph, rules, edits, protected, limits, _ in _repair_cases(profile, examples):
         for method in ("greedy", "branch_and_bound"):
             calls[name, method] = partial(repair_timeline, graph, rules, edits=edits, protected_events=protected,
                                           method=method, limits=limits,
@@ -49,13 +50,15 @@ def ask(process, scenario, algorithm, count):
     return float(reply)
 
 
-def compare(before, after, output, repetitions):
+def compare(before, after, output, repetitions, profile="full"):
+    harness = Path(__file__).resolve().parents[1]
     with ExitStack() as stack:
         workers = []
         for source in (before.resolve(), after.resolve()):
-            env = dict(os.environ, PYTHONHASHSEED="42", PYTHONPATH=os.pathsep.join(map(str, (source, source / "src"))))
+            code = (harness if profile == "scaling" else source, source / "src")
+            env = dict(os.environ, PYTHONHASHSEED="42", PYTHONPATH=os.pathsep.join(map(str, code)))
             process = stack.enter_context(subprocess.Popen(
-                [sys.executable, str(Path(__file__).resolve()), "--worker"], cwd=source, env=env,
+                [sys.executable, str(Path(__file__).resolve()), "--worker", profile], cwd=source, env=env,
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True))
             stack.callback(process.stdin.close)
             workers.append(process)
@@ -76,15 +79,16 @@ def compare(before, after, output, repetitions):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--worker"]:
-        worker()
+    if sys.argv[1:2] == ["--worker"]:
+        worker(*sys.argv[2:])
     else:
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument("before", type=Path)
         parser.add_argument("after", type=Path)
         parser.add_argument("output", type=Path)
         parser.add_argument("--repetitions", type=int, default=9)
+        parser.add_argument("--profile", choices=("full", "scaling"), default="full")
         args = parser.parse_args()
         if args.repetitions < 1:
             parser.error("--repetitions must be positive")
-        compare(args.before, args.after, args.output, args.repetitions)
+        compare(args.before, args.after, args.output, args.repetitions, args.profile)
