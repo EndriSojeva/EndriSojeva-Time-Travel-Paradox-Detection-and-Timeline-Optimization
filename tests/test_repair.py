@@ -139,6 +139,7 @@ def test_time_limit_stops_before_any_attempt(conflict):
     result = repair_timeline(conflict, limits=SearchLimits(100, 0, 1))
     assert result.status == RepairStatus.LIMIT_REACHED and result.limit_reason == "time"
     assert result.best is None and not result.optimality_proven and not result.metrics.candidates_explored
+    assert result.cost_lower_bound == 1 and result.cost_upper_bound is None
 
 
 def test_deadline_returns_best_valid_repair_found_before_stopping(conflict, monkeypatch):
@@ -148,6 +149,31 @@ def test_deadline_returns_best_valid_repair_found_before_stopping(conflict, monk
     assert result.status == RepairStatus.LIMIT_REACHED and result.limit_reason == "time"
     assert result.best.report.consistent and result.metrics.candidates_explored == 1
     assert not result.optimality_proven
+    assert result.minimum_cost_proven and result.cost_lower_bound == result.cost_upper_bound == 1
+
+
+def test_cost_bounds_cover_oracle_when_a_child_is_not_evaluated():
+    scenario = load_scenario(EXAMPLES / "intervention_repair.json")
+    catalog = tuple(sorted(scenario.repair_edits, key=lambda edit: edit.cost, reverse=True))
+    oracle = brute_force(scenario.graph, catalog, scenario.constraints)
+    assert oracle == 2
+    for limits in (SearchLimits(2, 10, 1), SearchLimits(100, 10, 1, 2)):
+        result = repair_timeline(scenario.graph, scenario.constraints, edits=catalog,
+                                 limits=limits, use_greedy_bound=False)
+        assert result.status == RepairStatus.LIMIT_REACHED
+        assert result.cost_lower_bound <= oracle < result.cost_upper_bound == 3
+
+
+def test_cost_bounds_add_disjoint_conflicts_but_do_not_double_charge_shared_events():
+    scenario = load_scenario(EXAMPLES / "repair_tradeoff.json")
+    catalog = default_edits(scenario.graph)
+    oracle = brute_force(scenario.graph, catalog, scenario.constraints)
+    for attempts in range(16):
+        result = repair_timeline(scenario.graph, scenario.constraints, edits=catalog,
+                                 limits=SearchLimits(attempts, 10, 2))
+        assert 5 == result.cost_lower_bound == oracle
+        if result.cost_upper_bound is not None:
+            assert oracle <= result.cost_upper_bound
 
 
 def test_exact_search_can_take_a_nonimproving_edit_to_unlock_a_valid_reschedule():

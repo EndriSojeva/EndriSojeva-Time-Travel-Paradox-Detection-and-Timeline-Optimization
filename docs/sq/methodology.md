@@ -201,9 +201,14 @@ Ruan rezultatin e vlefshëm më të lirë që ka shqyrtuar. Mund të ndalet në
 një gjendje ku një ndryshim i ndërmjetëm pa përmirësim do të hapte rrugën
 për një riparim.
 
-Branch-and-Bound zgjeron prefikse të renditura të veprimeve të lejuara sipas
-kostos së grumbulluar. Kostoja aktuale është kufi i poshtëm pasi tarifat e
-mbetura janë jonegative. Një ekzekutim paraprak i kufizuar i Greedy mund
+Branch-and-Bound zgjeron prefikset sipas kufirit të poshtëm të kostos.
+Tarifat jonegative e bëjnë koston e grumbulluar një kufi të poshtëm.
+Për rregullat e integruara dhe skenarët pa riaplikim të ndërhyrjeve, çdo
+konflikt gjendjeje kërkon të paktën një ndryshim të drejtpërdrejtë në një
+nga ngjarjet e përfshira. Kostoja më e ulët e mundshme e ndryshimit të
+parë kufizon koston e zgjidhjes së konfliktit. Kërkimi i mbledh këto
+kosto për konflikte me grupe ngjarjesh të veçuara, kështu që çdo ndryshim
+numërohet deri një herë. Një ekzekutim paraprak i kufizuar i Greedy mund
 të japë një zgjidhje fillestare. Kur gjenden *K* zgjidhje të ndryshme, një
 degë shkurtohet vetëm nëse kufiri i saj i poshtëm e kalon rreptësisht koston
 më të madhe të ruajtur. Prefikset me kosto të barabartë vazhdojnë. Renditja
@@ -218,8 +223,13 @@ dhe lidhjeve kundrejt hyrjes.
 Shterimi i kufirit të kërkimit ose eliminimi i tij me kufij të vlefshëm
 provon minimumin brenda modelit. Kur ai shteron pa gjetur kandidat të
 vlefshëm, katalogu rezulton pa zgjidhje. Kur ekzekutimi arrin një kufi,
-kthehen zgjidhjet e vlefshme të gjetura deri atëherë me optimalitet të
-paprovuar. Hyrja që është tashmë konsistente kthehet si kopje me kosto
+minimumi i kufijve të prefikseve të pambyllura dhe i kostos më të mirë
+të gjetur është kufiri i poshtëm i provuar. Ai përfshin edhe prefiksin e
+zgjeruar pjesërisht. Kostoja më e mirë e gjetur është kufiri i sipërm
+kur ekziston një riparim i vlefshëm. Kur kufijtë përputhen, kostoja
+minimale është provuar edhe nëse renditja e alternativave mbetet e
+papërfunduar. Raporti JSON ruan kufijtë si vlera racionale ekzakte.
+Hyrja që është tashmë konsistente kthehet si kopje me kosto
 zero edhe kur grafi ka cikël.
 
 `candidates_explored` numëron provat e ndryshimeve, përfshirë refuzimet dhe
@@ -240,8 +250,9 @@ veç. Kufiri i kthimit zbatohet vetëm mbi planet e mbajtura.
 ### Leximi i pemës së kërkimit
 
 Pema shfaq vendimet e regjistruara nga Branch-and-Bound, duke nisur nga
-vija origjinale. Çdo lidhje paraqet një ndryshim nga katalogu. Kostoja
-jonegative e grumbulluar është kufiri i poshtëm i nyjës. Kufiri i sipërm
+vija origjinale. Çdo lidhje paraqet një ndryshim nga katalogu. Kufiri i
+poshtëm i nyjës përfshin koston e grumbulluar dhe kostot e konflikteve
+kur zbatohen. Kufiri i sipërm në pemë
 është kostoja më e madhe ndër kostot e zgjidhjeve të ruajtura pas
 vendimit, kur numri i kërkuar i alternativave është i disponueshëm. Një
 kufi i sipërm bosh tregon se janë gjetur më pak alternativa. Një provë
