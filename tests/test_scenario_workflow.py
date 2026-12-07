@@ -181,6 +181,23 @@ def test_dashboard_can_open_with_cached_editor_without_draft_factory(monkeypatch
     assert any(widget.value == "Untitled scenario" for widget in app.text_input)
 
 
+def test_language_switch_keeps_the_active_scenario_and_repair():
+    app = AppTest.from_file(str(APP), default_timeout=60).run()
+    app.sidebar.radio[0].set_value("Paradox Detection").run()
+    app.selectbox(key="example-widget").set_value("intervention_repair.json").run()
+    app.sidebar.selectbox(key="ui-language").set_value("sq").run()
+    assert not app.exception and app.title[0].value == "Zbulimi i paradokseve"
+    assert "Jokonsistente" in app.error[0].value
+    assert app.selectbox(key="example-widget").value == "intervention_repair.json"
+    next(button for button in app.button if button.label == "Hap riparimin e vijës kohore").click().run()
+    next(button for button in app.button if button.label == "Gjej riparimet").click().run()
+    assert not app.exception
+    assert next(metric.value for metric in app.metric if metric.label == "Kostoja totale e riparimit") == "2"
+    app.sidebar.selectbox(key="ui-language").set_value("en").run()
+    assert not app.exception and app.title[0].value == "Timeline Repair"
+    assert next(metric.value for metric in app.metric if metric.label == "Total repair cost") == "2"
+
+
 def test_repair_compares_three_algorithms_for_the_active_scenario():
     app = AppTest.from_file(str(APP), default_timeout=60).run()
     app.sidebar.radio[0].set_value("Timeline Repair").run()
