@@ -1,0 +1,47 @@
+{
+  "source_sha": "03a417ca9e2df9b53e580e5841b33b1e94df785a",
+  "python": "3.13.18",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "networkx": "3.7",
+  "scipy": "1.17.1",
+  "samples": {
+    "events": 200000,
+    "relations": 600000,
+    "forward_steps": [
+      1,
+      2,
+      5
+    ],
+    "cyclic_components": 8,
+    "median_seconds": 2.9309122000122443,
+    "samples": [
+      {
+        "seconds": 2.8933040000265464,
+        "resident_bytes": 549781504,
+        "trip_evidence_seconds": 0.09134379995521158,
+        "correctly_detected_paradoxes": 8,
+        "false_positive_paradoxes": 0,
+        "missed_paradoxes": 0,
+        "detected_paradoxes": 8
+      },
+      {
+        "seconds": 2.9309122000122443,
+        "resident_bytes": 550268928,
+        "trip_evidence_seconds": 0.09027210000203922,
+        "correctly_detected_paradoxes": 8,
+        "false_positive_paradoxes": 0,
+        "missed_paradoxes": 0,
+        "detected_paradoxes": 8
+      },
+      {
+        "seconds": 3.2975045000202954,
+        "resident_bytes": 550268928,
+        "trip_evidence_seconds": 0.11829149996628985,
+        "correctly_detected_paradoxes": 8,
+        "false_positive_paradoxes": 0,
+        "missed_paradoxes": 0,
+        "detected_paradoxes": 8
+      }
+    ]
+  }
+}

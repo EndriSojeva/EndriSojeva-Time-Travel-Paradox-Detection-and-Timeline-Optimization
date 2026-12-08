@@ -138,10 +138,14 @@ def show_editor(scenario):
         protected = st.multiselect(tr("Protected event IDs"), ids,
                                    default=[event for event in draft.get("protected_events", []) if event in ids])
         custom = st.checkbox(tr("Use a custom repair catalog"), value="repair_edits" in draft)
+        policy = st.selectbox(tr("Cycle policy"), ["allow_consistent", "forbid"],
+                              index=int(draft.get("cycle_policy") == "forbid"), format_func=formatter())
+        presence = st.checkbox(tr("Check for double presence"), value=draft.get("no_double_presence", False))
         if st.form_submit_button(tr("Save scenario settings")):
             draft.update(description=draft["description"] if description == display_description else description,
                          required_events=[item.strip() for item in required.split(",")
                          if item.strip()], protected_events=protected)
+            draft.update(cycle_policy=policy, no_double_presence=presence)
             if custom:
                 draft.setdefault("repair_edits", [])
             else:

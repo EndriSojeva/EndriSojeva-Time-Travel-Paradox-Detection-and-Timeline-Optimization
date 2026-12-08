@@ -1,0 +1,288 @@
+{
+  "schema_version": 1,
+  "description": "Fourteen overlapping state conflicts form a ring. Each report is shared by two conflicts.",
+  "event_count": 14,
+  "events": [
+    {
+      "id": "e0",
+      "label": "Event 0",
+      "time": 0,
+      "entities": [
+        "signal"
+      ],
+      "state_changes": [
+        {
+          "entity": "signal",
+          "attribute": "pair-0",
+          "value": "on"
+        },
+        {
+          "entity": "signal",
+          "attribute": "pair-13",
+          "value": "off"
+        }
+      ]
+    },
+    {
+      "id": "e1",
+      "label": "Event 1",
+      "time": 0,
+      "entities": [
+        "signal"
+      ],
+      "state_changes": [
+        {
+          "entity": "signal",
+          "attribute": "pair-1",
+          "value": "on"
+        },
+        {
+          "entity": "signal",
+          "attribute": "pair-0",
+          "value": "off"
+        }
+      ]
+    },
+    {
+      "id": "e2",
+      "label": "Event 2",
+      "time": 0,
+      "entities": [
+        "signal"
+      ],
+      "state_changes": [
+        {
+          "entity": "signal",
+          "attribute": "pair-2",
+          "value": "on"
+        },
+        {
+          "entity": "signal",
+          "attribute": "pair-1",
+          "value": "off"
+        }
+      ]
+    },
+    {
+      "id": "e3",
+      "label": "Event 3",
+      "time": 0,
+      "entities": [
+        "signal"
+      ],
+      "state_changes": [
+        {
+          "entity": "signal",
+          "attribute": "pair-3",
+          "value": "on"
+        },
+        {
+          "entity": "signal",
+          "attribute": "pair-2",
+          "value": "off"
+        }
+      ]
+    },
+    {
+      "id": "e4",
+      "label": "Event 4",
+      "time": 0,
+      "entities": [
+        "signal"
+      ],
+      "state_changes": [
+        {
+          "entity": "signal",
+          "attribute": "pair-4",
+          "value": "on"
+        },
+        {
+          "entity": "signal",
+          "attribute": "pair-3",
+          "value": "off"
+        }
+      ]
+    },
+    {
+      "id": "e5",
+      "label": "Event 5",
+      "time": 0,
+      "entities": [
+        "signal"
+      ],
+      "state_changes": [
+        {
+          "entity": "signal",
+          "attribute": "pair-5",
+          "value": "on"
+        },
+        {
+          "entity": "signal",
+          "attribute": "pair-4",
+          "value": "off"
+        }
+      ]
+    },
+    {
+      "id": "e6",
+      "label": "Event 6",
+      "time": 0,
+      "entities": [
+        "signal"
+      ],
+      "state_changes": [
+        {
+          "entity": "signal",
+          "attribute": "pair-6",
+          "value": "on"
+        },
+        {
+          "entity": "signal",
+          "attribute": "pair-5",
+          "value": "off"
+        }
+      ]
+    },
+    {
+      "id": "e7",
+      "label": "Event 7",
+      "time": 0,
+      "entities": [
+        "signal"
+      ],
+      "state_changes": [
+        {
+          "entity": "signal",
+          "attribute": "pair-7",
+          "value": "on"
+        },
+        {
+          "entity": "signal",
+          "attribute": "pair-6",
+          "value": "off"
+        }
+      ]
+    },
+    {
+      "id": "e8",
+      "label": "Event 8",
+      "time": 0,
+      "entities": [
+        "signal"
+      ],
+      "state_changes": [
+        {
+          "entity": "signal",
+          "attribute": "pair-8",
+          "value": "on"
+        },
+        {
+          "entity": "signal",
+          "attribute": "pair-7",
+          "value": "off"
+        }
+      ]
+    },
+    {
+      "id": "e9",
+      "label": "Event 9",
+      "time": 0,
+      "entities": [
+        "signal"
+      ],
+      "state_changes": [
+        {
+          "entity": "signal",
+          "attribute": "pair-9",
+          "value": "on"
+        },
+        {
+          "entity": "signal",
+          "attribute": "pair-8",
+          "value": "off"
+        }
+      ]
+    },
+    {
+      "id": "e10",
+      "label": "Event 10",
+      "time": 0,
+      "entities": [
+        "signal"
+      ],
+      "state_changes": [
+        {
+          "entity": "signal",
+          "attribute": "pair-10",
+          "value": "on"
+        },
+        {
+          "entity": "signal",
+          "attribute": "pair-9",
+          "value": "off"
+        }
+      ]
+    },
+    {
+      "id": "e11",
+      "label": "Event 11",
+      "time": 0,
+      "entities": [
+        "signal"
+      ],
+      "state_changes": [
+        {
+          "entity": "signal",
+          "attribute": "pair-11",
+          "value": "on"
+        },
+        {
+          "entity": "signal",
+          "attribute": "pair-10",
+          "value": "off"
+        }
+      ]
+    },
+    {
+      "id": "e12",
+      "label": "Event 12",
+      "time": 0,
+      "entities": [
+        "signal"
+      ],
+      "state_changes": [
+        {
+          "entity": "signal",
+          "attribute": "pair-12",
+          "value": "on"
+        },
+        {
+          "entity": "signal",
+          "attribute": "pair-11",
+          "value": "off"
+        }
+      ]
+    },
+    {
+      "id": "e13",
+      "label": "Event 13",
+      "time": 0,
+      "entities": [
+        "signal"
+      ],
+      "state_changes": [
+        {
+          "entity": "signal",
+          "attribute": "pair-13",
+          "value": "on"
+        },
+        {
+          "entity": "signal",
+          "attribute": "pair-12",
+          "value": "off"
+        }
+      ]
+    }
+  ],
+  "relations": []
+}

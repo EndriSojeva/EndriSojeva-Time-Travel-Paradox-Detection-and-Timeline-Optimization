@@ -4,7 +4,7 @@
 
 Projekt akademik në Python nga Endri Sojeva. Projekti paraqet ngjarjet dhe marrëdhëniet shkakësore si graf të orientuar. Ai gjen cikle, kontrollon konsistencën me rregulla dhe kërkon një riparim me kosto minimale brenda një katalogu të fundëm ndryshimesh.
 
-Projekti përfshin modelin e grafit, veprime të validuara mbi vijën kohore, nëntë skenarë ilustrues, pesë notebook-e dhe një ndërfaqe në Streamlit. Një cikël shkakësor mund të jetë i konsistent. Te **Zbulimi i paradokseve** mund të shqyrtosh shtigjet e mbyllura që dëshmojnë ciklet dhe provat e konflikteve. Te **Riparimi i vijës kohore** mund të krahasosh algoritmet, të vendosësh kufijtë e kërkimit dhe të shohësh alternativat. Faqet e krahasimit dhe të performancës shfaqin edhe matjet e ruajtura. Shih [metodologjinë](docs/sq/methodology.md) dhe [analizën e kompleksitetit](docs/sq/complexity_analysis.md).
+Projekti përfshin modelin e grafit, veprime të validuara mbi vijën kohore, dhjetë skenarë ilustrues, pesë notebook-e dhe një ndërfaqe në Streamlit. Një cikël shkakësor mund të jetë konsistent. Te **Zbulimi i paradokseve** mund të shqyrtosh shtigjet e mbyllura që dëshmojnë ciklet dhe provat e konflikteve. Te **Riparimi i vijës kohore** mund të krahasosh algoritmet, të vendosësh kufijtë e kërkimit dhe të shohësh alternativat. Faqet e krahasimit dhe të performancës shfaqin edhe matjet e ruajtura. Shih [metodologjinë](docs/sq/methodology.md) dhe [analizën e kompleksitetit](docs/sq/complexity_analysis.md).
 
 Hap skenarin [**Udhëtime të mbivendosura**](data/examples/overlapping_trips.json) dhe përdor **Provat sipas udhëtimit** për të parë dy shtigje të ndryshme në të njëjtin komponent ciklik. Riparimi ekzakt parandalon një udhëtim me kosto 2 dhe zgjidh të dyja shkeljet.
 
@@ -14,7 +14,7 @@ Ekzekuto komandat nga dosja kryesore e projektit në PowerShell, me Python 3.13 
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -c constraints-win-py313.txt -e '.[dev]'
+.\.venv\Scripts\python.exe -m pip install -c constraints-win-py313.txt -e '.[dev,ilp]'
 .\.venv\Scripts\python.exe -m pytest
 .\.venv\Scripts\python.exe -m streamlit run app.py
 ```
@@ -57,6 +57,11 @@ Përdor mjedisin Python të projektit për skedarët te [`notebooks/`](notebooks
 Ekzekutoji nga dosja kryesore. Profilet `comparison` dhe `smoke` përdorin ngarkesa më të vogla. [Matjet e referencës](results/reference/) përmbajnë provat individuale, përmbledhjet statistikore, të dhënat për burimin dhe figurat. Git i përjashton përsëritjet e papublikuara. Shih [metodologjinë](docs/sq/methodology.md) dhe [krahasimin para dhe pas optimizimit](docs/sq/optimization_results.md).
 
 [Eksperimenti i zgjeruar i shkallëzimit](docs/sq/scaling_results.md) krahason dy commit-e me grafe të rralla deri në 100 000 ngjarje dhe riparime me konflikte të ndërthurura.
+
+Për të aktivizuar **ILP**, instalo shtesën me `pip install -e '.[dev,ilp]'`.
+Te **Unaza me 14 konflikte**, kliko **Krahaso të katër algoritmet**. Tabela
+tregon metodën e përdorur, përfshirë rastet kur ILP kalon te Branch-and-Bound.
+Shih [vlerësimin final dhe riprodhimin e matjeve](docs/sq/vleresimi_final.md).
 
 ## Organizimi i projektit
 

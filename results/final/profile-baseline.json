@@ -1,0 +1,29 @@
+{
+  "source_sha": "e3fe5e93a7933b9eac5bcbee95e76d8790b05647",
+  "python": "3.13.18",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "networkx": "3.7",
+  "scipy": "1.17.1",
+  "samples": {
+    "events": 20000,
+    "relations": 60000,
+    "forward_steps": [
+      1,
+      2,
+      5
+    ],
+    "cyclic_components": 8,
+    "median_seconds": 0.30399589997250587,
+    "samples": [
+      {
+        "seconds": 0.30399589997250587,
+        "resident_bytes": 170119168,
+        "trip_evidence_seconds": 0.00931049999780953,
+        "correctly_detected_paradoxes": 8,
+        "false_positive_paradoxes": 0,
+        "missed_paradoxes": 0,
+        "detected_paradoxes": 8
+      }
+    ]
+  }
+}

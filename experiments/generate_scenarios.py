@@ -85,7 +85,7 @@ def generate_scenario(spec: ScenarioSpec) -> GeneratedScenario:
                              tuple(events), tuple(relations), tuple(travel))
 
 
-def generate_sparse_timeline(size: int):
+def generate_sparse_timeline(size: int, *, steps=(1, 2, 5)):
     """Build a linear-size graph with separated cyclic regions and known conflicts."""
     starts = range(0, size - 8, max(12, size // 8))
     pairs = {event: start for start in starts for event in (start, start + 1)}
@@ -99,7 +99,6 @@ def generate_sparse_timeline(size: int):
         return Event(f"e{index}", f"Event {index}", start, entities=(entity,),
                      state_changes=(StateChange(entity, "mode", value),))
 
-    steps = (1, 2, 5)
     forward = (CausalRelation(f"e{index}", f"e{index + step}") for step in steps for index in range(size - step))
     backward = (CausalRelation(f"e{start + 8}", f"e{start + 3}") for start in starts)
     graph = build_graph(map(event, range(size)), chain(forward, backward))

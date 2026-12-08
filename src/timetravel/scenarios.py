@@ -6,7 +6,10 @@ from pathlib import Path
 
 import networkx as nx
 
-from .constraints import DEFAULT_CONSTRAINTS, EventPreconditions, EventPrerequisite, RequiredEvents, TimelineConstraint
+from .constraints import (
+    DEFAULT_CONSTRAINTS, EventPreconditions, EventPrerequisite, ForbidCycles, NoDoublePresence, RequiredEvents,
+    TimelineConstraint,
+)
 from .graph import build_graph
 from .models import CausalRelation, Event, require_text
 from .operations import Intervention, apply_interventions, travel_to_past
@@ -90,5 +93,15 @@ def parse_scenario(source: str | bytes) -> Scenario:
             require_text(event_id, f"{field}[{index}]")
             if field == "protected_events" and event_id not in graph:
                 raise ValueError(f"{field}[{index}] does not name an existing event")
-    return Scenario(data["description"], graph,
-                    (*DEFAULT_CONSTRAINTS, EventPreconditions(prerequisites), RequiredEvents(required)), data, edits)
+    policy = data.get("cycle_policy", "allow_consistent")
+    if policy not in ("allow_consistent", "forbid"):
+        raise ValueError("cycle_policy must be allow_consistent or forbid")
+    presence = data.get("no_double_presence", False)
+    if type(presence) is not bool:
+        raise ValueError("no_double_presence must be a boolean")
+    rules = [*DEFAULT_CONSTRAINTS, EventPreconditions(prerequisites), RequiredEvents(required)]
+    if policy == "forbid":
+        rules.append(ForbidCycles())
+    if presence:
+        rules.append(NoDoublePresence())
+    return Scenario(data["description"], graph, tuple(rules), data, edits)

@@ -166,6 +166,10 @@ def violation_explanation(graph, item):
         departure, arrival = item.event_ids
         return (f"Udhëtimi aktiv nga {departure} në {arrival} kërkon që nisja dhe mbërritja të jenë të kryera "
                 "dhe që lidhja e udhëtimit të jetë e regjistruar.")
+    if item.rule == "double_presence":
+        return "I njëjti entitet figuron në vende të ndryshme në të njëjtën kohë."
+    if item.rule == "forbidden_cycle":
+        return "Politika e zgjedhur e vijës kohore ndalon këtë cikël të orientuar."
     return item.explanation
 
 
@@ -395,7 +399,8 @@ def show_repair_bounds(result):
         st.caption(tr("The minimum repair cost is between {lower} and {upper}.", lower=lower, upper=upper))
 
 
-REPAIR_METHODS = {"Branch and Bound": "branch_and_bound", "Greedy": "greedy", "Beam Search": "beam_search"}
+REPAIR_METHODS = {"Branch and Bound": "branch_and_bound", "Greedy": "greedy",
+                  "Beam Search": "beam_search", "ILP": "ilp"}
 REPAIR_LABELS = {method: label for label, method in REPAIR_METHODS.items()}
 
 
@@ -425,23 +430,29 @@ def show_repair(scenario, filename, chronological):
         trace = st.checkbox(tr("Record a search tree"), help=tr("Records up to 30 decisions in Branch-and-Bound."))
         width = st.number_input(tr("Beam width"), min_value=1, max_value=32, value=4,
                                 help=tr("Maximum partial timelines retained per level in Beam Search."))
+        st.caption(tr("ILP and the four-way comparison request one alternative. "
+                      "ILP uses Branch-and-Bound when the catalog or solver is unsupported."))
         submitted = st.form_submit_button(tr("Find repairs"))
         compare = st.form_submit_button(tr("Compare all three algorithms"))
-    if submitted or compare:
+        compare_four = st.form_submit_button(tr("Compare all four algorithms"))
+    if submitted or compare or compare_four:
         catalog = scenario.repair_edits
         if catalog is None:
             catalog = default_edits(graph, frozenset(protected))
-        limits = SearchLimits(candidates, seconds, alternatives, explored)
+        limits = SearchLimits(candidates, seconds, 1 if method == "ilp" or compare_four else alternatives, explored)
         runs = {}
-        for algorithm in REPAIR_METHODS.values() if compare else (method,):
+        algorithms = list(REPAIR_METHODS.values())
+        selected = algorithms if compare_four else algorithms[:-1] if compare else [method]
+        for algorithm in selected:
             exact = algorithm == "branch_and_bound"
             options = {"beam_width": width} if algorithm == "beam_search" else {}
             call = partial(
                 repair_timeline, graph, scenario.constraints, edits=catalog, protected_events=protected,
                 method=algorithm, limits=limits, track_prefix_pruning=exact and len(set(catalog)) <= RAW_PREFIX_LIMIT,
-                trace_limit=30 if trace and exact and not compare else 0, **options,
+                trace_limit=30 if trace and exact and not (compare or compare_four) else 0, **options,
             )
             runs[algorithm] = measure_run(call, timeout=45 + 2 * seconds)
+        method = method if method in runs else "branch_and_bound"
         result, repair_metrics = runs[method]
         configuration = {"method": method, "limits": asdict(limits), "protected_events": protected,
                          "catalog": [asdict(edit) for edit in dict.fromkeys(catalog)]}
@@ -450,7 +461,8 @@ def show_repair(scenario, filename, chronological):
         st.session_state["latest-repair"] = (filename, result, tuple(protected), repair_metrics, configuration,
                                              detection_metrics)
         comparison = [
-            {"Algorithm": REPAIR_LABELS[algorithm], "Cost": str(run.best.total_cost) if run.best else "—",
+            {"Algorithm": REPAIR_LABELS[algorithm], "Method used": REPAIR_LABELS[run.method_used],
+             "Cost": str(run.best.total_cost) if run.best else "—",
              "Minimum proven": run.minimum_cost_proven, "Status": run.status.value.replace("_", " "),
              "Edit attempts": run.metrics.candidates_explored, "Distinct timelines": run.metrics.alternatives_explored,
              "Time (ms)": round(measurement.elapsed_seconds * 1_000, 2),
@@ -459,7 +471,7 @@ def show_repair(scenario, filename, chronological):
              "Resident peak (MiB)": round(measurement.peak_resident_bytes / 1024**2, 2)
              if measurement.peak_resident_bytes is not None else None}
             for algorithm, (run, measurement) in runs.items()
-        ] if compare else []
+        ] if compare or compare_four else []
         st.session_state["repair-comparison"] = (filename, comparison, width)
     compared_key, comparison, compared_width = st.session_state.get("repair-comparison", (None, [], None))
     if compared_key == filename and comparison:
@@ -478,6 +490,8 @@ def show_repair(scenario, filename, chronological):
         RepairStatus.NO_SOLUTION: "No valid repair exists in the current edit catalog",
     }
     if result is not None:
+        if configuration["method"] == "ilp" and result.method_used != "ilp":
+            st.caption(tr("This run used Branch-and-Bound in place of ILP."))
         if result.status == RepairStatus.LIMIT_REACHED:
             message = ("Search stopped at the {reason} limit. The minimum cost is proven, but the search for alternatives is incomplete."
                        if result.minimum_cost_proven else
@@ -492,8 +506,9 @@ def show_repair(scenario, filename, chronological):
         columns[1].metric(tr("Alternatives explored"), metrics.alternatives_explored)
         columns[2].metric(tr("States expanded"), metrics.expanded)
         columns[3].metric(tr("Pruned"), metrics.pruned)
-        if configuration["method"] == "branch_and_bound":
+        if result.method_used in ("branch_and_bound", "ilp"):
             show_repair_bounds(result)
+        if result.method_used == "branch_and_bound":
             show_pruning(metrics, result.limit_reason)
         elif configuration["method"] == "beam_search":
             st.metric(tr("Candidates dropped by beam width"), metrics.beam_width_pruned)

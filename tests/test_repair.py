@@ -41,6 +41,38 @@ def test_beam_respects_attempt_and_alternative_budgets():
         assert not result.optimality_proven
 
 
+def test_ilp_proves_fourteen_conflicts_and_agrees_with_small_exhaustive_oracles():
+    pytest.importorskip("scipy.optimize")
+    scenario = load_scenario(EXAMPLES / "conflict_ring_14.json")
+    result = repair_timeline(scenario.graph, scenario.constraints, method="ilp",
+                             limits=SearchLimits(800, 20, 1))
+    assert result.method_used == "ilp" and result.minimum_cost_proven
+    assert result.cost_lower_bound == result.best.total_cost == 7
+    assert len(result.best.edits) == result.metrics.candidates_explored == 7
+    assert detect_paradoxes(result.best.graph, scenario.constraints).consistent
+    for seed in range(5):
+        rng = Random(seed)
+        graph = build_graph([beacon(str(i), rng.choice(("on", "off")), rng.randint(0, 4))
+                             for i in range(5)], [])
+        catalog = default_edits(graph)
+        expected = brute_force(graph, catalog, protected=frozenset({"0"}))
+        result = repair_timeline(graph, edits=catalog, protected_events=("0",), method="ilp",
+                                 limits=SearchLimits(max_alternatives=1))
+        assert result.minimum_cost_proven and result.best.total_cost == expected
+
+
+def test_ilp_falls_back_for_ordered_interventions_and_respects_edit_budget():
+    scenario = load_scenario(EXAMPLES / "intervention_repair.json")
+    fallback = repair_timeline(scenario.graph, scenario.constraints, edits=scenario.repair_edits,
+                               method="ilp", limits=SearchLimits(max_alternatives=1))
+    assert fallback.method_used == "branch_and_bound" and fallback.best.total_cost == 2
+    pytest.importorskip("scipy.optimize")
+    ring = load_scenario(EXAMPLES / "conflict_ring_14.json")
+    limited = repair_timeline(ring.graph, ring.constraints, method="ilp", limits=SearchLimits(2, 20, 1))
+    assert limited.method_used == "ilp" and limited.limit_reason == "candidates"
+    assert limited.cost_lower_bound == 7 and limited.best is None
+
+
 def beacon(event_id, value, cost=1):
     return Event(event_id, event_id, 1900, entities=("beacon",), modification_cost=cost,
                  state_changes=(StateChange("beacon", "power", value),))
