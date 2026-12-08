@@ -690,6 +690,48 @@ def show_extended_scaling():
                                      file_name="scaling-paired-timing.csv", mime="text/csv")
 
 
+def show_repair_performance(rows):
+    left, right = st.columns(2)
+    methods = list(REPAIR_METHODS.values())
+    sizes = sorted(rows["events"].unique())
+    algorithms = left.multiselect(tr("Algorithms"), methods, default=methods,
+                                  format_func=REPAIR_LABELS.__getitem__, key="repair-performance-methods")
+    events = right.multiselect(tr("Event counts"), sizes, default=sizes, key="repair-performance-size")
+    filtered = rows[rows["method"].isin(algorithms) & rows["events"].isin(events)].copy()
+    if filtered.empty:
+        st.info(tr("Select at least one algorithm and event count."))
+        return
+    metrics = {"Runtime (ms)": "runtime_ms", "Python peak (KiB)": "peak_python_kib",
+               "Resident peak (MiB)": "peak_resident_mib", "Best feasible cost": "numeric_cost",
+               "Edit attempts": "attempts"}
+    metric = st.selectbox(tr("Chart metric"), list(metrics), format_func=formatter(), key="repair-performance-metric")
+    field = metrics[metric]
+    filtered["runtime_ms"] = filtered["seconds"] * 1000
+    filtered["peak_python_kib"] = filtered["python_peak_bytes"] / 1024
+    filtered["peak_resident_mib"] = filtered["resident_bytes"] / 1024**2
+    filtered["numeric_cost"] = filtered["upper"].map(lambda value: float(Fraction(value)) if pd.notna(value) else None)
+    filtered["Algorithm"] = filtered["method"].map(REPAIR_LABELS)
+    filtered["Method used"] = filtered["method_used"].map(REPAIR_LABELS)
+    chart = alt.Chart(filtered).mark_circle(size=105, opacity=0.8, stroke="white", strokeWidth=1).encode(
+        x=alt.X("events:Q", title=tr("Events"), axis=alt.Axis(format="d", tickMinStep=1)),
+        y=alt.Y(f"{field}:Q", title=tr(metric)),
+        color=alt.Color("Algorithm:N", title=tr("Algorithm"), scale=alt.Scale(
+            domain=list(REPAIR_METHODS), range=["#a33260", "#a34b17", PREREQUISITE, TRAVEL])),
+        tooltip=[alt.Tooltip(field=column, type=kind, title=tr(title))
+                 for column, kind, title in (("scenario", "nominal", "scenario"), ("events", "quantitative", "Events"),
+                                             ("Algorithm", "nominal", "Algorithm"), ("Method used", "nominal", "Method used"),
+                                             (field, "quantitative", metric))],
+    ).properties(height=320)
+    st.altair_chart(chart)
+    columns = ["scenario", "Algorithm", "Method used", "events", "runtime_ms", "peak_python_kib",
+               "peak_resident_mib", "upper", "lower", "minimum_proven", "attempts", "status"]
+    table = filtered[columns].rename(columns={"upper": "Best feasible cost", "lower": "Certified lower bound",
+                                               "minimum_proven": "Minimum proven", "attempts": "Edit attempts",
+                                               "status": "Status"})
+    st.dataframe(localized_table(table), hide_index=True)
+    st.download_button(tr("Download filtered results"), table.to_csv(index=False), "repair-performance.csv", "text/csv")
+
+
 def show_final_measurements(suite, *, expanded=False):
     root = Path(__file__).parent / "results" / "final"
     if suite == "repair":
@@ -699,28 +741,14 @@ def show_final_measurements(suite, *, expanded=False):
         st.subheader(tr("Repair measurements" if expanded else "Four-method repair experiment"))
         rows = pd.DataFrame(json.loads(path.read_bytes())["samples"])
         if expanded:
-            sizes = sorted(rows["events"].unique())
-            size = st.selectbox(tr("Event counts"), [None, *sizes],
-                                format_func=lambda n: tr("All event counts") if n is None else str(n),
-                                key="repair-performance-size")
-            if size is not None:
-                rows = rows[rows["events"] == size]
+            show_repair_performance(rows)
+            return
         cases = list(rows["scenario"].unique())
         case = st.selectbox(tr("Illustrative scenario"), cases,
                             index=cases.index("conflict-ring-14") if "conflict-ring-14" in cases else 0,
                             format_func=formatter(), key="final-repair-case")
         sample = rows[rows["scenario"] == case]
         budget = sample.iloc[0]
-        if expanded:
-            st.caption(tr("{events} events · {trials} trials per method", events=budget["events"],
-                          trials=sample["trial"].nunique()))
-            methods = list(REPAIR_METHODS.values())
-            selected = st.multiselect(tr("Algorithms"), methods, default=methods,
-                                      format_func=REPAIR_LABELS.__getitem__, key="repair-performance-methods")
-            sample = sample[sample["method"].isin(selected)]
-            if sample.empty:
-                st.info(tr("Select at least one algorithm and event count."))
-                return
         st.caption(tr("{attempts} edit attempts · {seconds:g} seconds · {alternatives} returned alternative",
                       attempts=budget["max_edit_attempts"], seconds=budget["max_seconds"],
                       alternatives=budget["max_alternatives"]))
