@@ -868,7 +868,7 @@ def show_benchmarks(section):
                              key="benchmark-suite")
         if suite == "repair":
             show_final_measurements("repair", expanded=True)
-            show_reference_figures(reference, ("repair_search",
+            show_reference_figures(reference, ("four_method_conflict_rings",
                                                "repair_resources_by_size", "repair_attempts_by_size"))
             return
         subset = data[data["suite"] == suite]
