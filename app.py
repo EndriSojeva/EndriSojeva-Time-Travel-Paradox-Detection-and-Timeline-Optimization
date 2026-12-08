@@ -860,16 +860,6 @@ def show_benchmarks(section):
         if "alternatives_explored_median" in data:
             columns.insert(5, "alternatives_explored_median")
         st.dataframe(localized_table(data[data["suite"] == "repair"][columns]), hide_index=True)
-        if in_albanian():
-            costs = data.loc[(data["suite"] == "repair") & data["cost_median"].notna(),
-                             ["scenario", "algorithm", "cost_median"]].copy()
-            if not costs.empty:
-                costs["scenario"] = costs["scenario"].map(lambda name: tr(f"{name}.json"))
-                chart = costs.rename(columns={"scenario": "Skenari", "algorithm": "Algoritmi",
-                                              "cost_median": tr("Cost (units)")})
-                st.bar_chart(chart, x="Skenari", y=tr("Cost (units)"), color="Algoritmi", stack=False)
-        else:
-            st.image(str(reference / "figures" / "repair_costs.png"))
         st.caption(tr("A missing cost indicates that no feasible result was returned. A capped search does not prove optimality."))
         show_reference_figures(reference, ("optimization_comparison",))
     else:
@@ -878,7 +868,7 @@ def show_benchmarks(section):
                              key="benchmark-suite")
         if suite == "repair":
             show_final_measurements("repair", expanded=True)
-            show_reference_figures(reference, ("repair_costs", "repair_search",
+            show_reference_figures(reference, ("repair_search",
                                                "repair_resources_by_size", "repair_attempts_by_size"))
             return
         subset = data[data["suite"] == suite]
