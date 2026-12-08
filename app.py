@@ -680,6 +680,49 @@ def show_extended_scaling():
                                      file_name="scaling-paired-timing.csv", mime="text/csv")
 
 
+def show_final_measurements(section):
+    root = Path(__file__).parent / "results" / "final"
+    if section == "Algorithm Comparison":
+        path = root / "repair.json"
+        if not path.is_file():
+            return
+        st.subheader(tr("Four-method repair experiment"))
+        rows = pd.DataFrame(json.loads(path.read_bytes())["samples"])
+        case = st.selectbox(tr("Illustrative scenario"), list(rows["scenario"].unique()),
+                            index=list(rows["scenario"].unique()).index("conflict-ring-14"),
+                            format_func=formatter(), key="final-repair-case")
+        sample = rows[rows["scenario"] == case]
+        st.caption(tr("The table reports the actual solver used and median measurements across the published trials."))
+        table = []
+        for method, trials in sample.groupby("method", sort=False):
+            outcomes = trials.iloc[0]
+            table.append({"Algorithm": REPAIR_LABELS[method],
+                          "Method used": REPAIR_LABELS[outcomes["method_used"]],
+                          "Best feasible cost": outcomes["upper"] or "—",
+                          "Certified lower bound": outcomes["lower"] or "—",
+                          "Minimum proven": f"{trials['minimum_proven'].sum()}/{len(trials)}",
+                          "Edit attempts": trials["attempts"].median(),
+                          "Time (ms)": round(trials["seconds"].median() * 1000, 2)})
+        st.dataframe(localized_table(table), hide_index=True)
+        st.download_button(tr("Download final measurements"), path.read_bytes(), path.name, "application/json")
+    else:
+        paths = [root / f"detection-{name}.json" for name in ("baseline", "current", "million")]
+        if not all(path.is_file() for path in paths):
+            return
+        st.subheader(tr("Final detection measurements"))
+        rows = []
+        for path, label in zip(paths, ("Baseline", "With improvements", "With improvements"), strict=True):
+            run = json.loads(path.read_bytes())["samples"]
+            trials = run["samples"]
+            rows.append({"Version": tr(label), "Events": run["events"], "Relations": run["relations"],
+                         "Trials": len(trials), "Runtime (ms)": round(run["median_seconds"] * 1000, 2),
+                         "Resident peak (MiB)": round(max(item["resident_bytes"] for item in trials) / 1024**2, 2),
+                         "Trip evidence time (ms)": round(median(item["trip_evidence_seconds"] for item in trials) * 1000, 2)})
+        st.caption(tr("The million-event run uses a sparser graph and one trial. Trip evidence is timed separately."))
+        st.dataframe(localized_table(rows), hide_index=True)
+        st.download_button(tr("Download final measurements"), paths[-1].read_bytes(), paths[-1].name, "application/json")
+
+
 def show_benchmarks(section):
     reference = Path(__file__).parent / "results" / "reference"
     if not (reference / "summary.csv").is_file():
@@ -938,3 +981,4 @@ else:
         show_live_comparison(upload, edited, use_edited)
         st.subheader(tr("Published reference measurements"))
     show_benchmarks(section)
+    show_final_measurements(section)
