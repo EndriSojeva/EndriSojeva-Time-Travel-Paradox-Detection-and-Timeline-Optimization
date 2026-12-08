@@ -841,6 +841,10 @@ def show_benchmarks(section):
         "correctly_detected_paradoxes_median", "false_positive_paradoxes_median", "missed_paradoxes_median",
     }
     data = pd.read_csv(reference / "summary.csv", usecols=displayed_fields.__contains__)
+    kosaraju_summary = reference / "kosaraju_summary.csv"
+    if kosaraju_summary.is_file():
+        data = pd.concat([data, pd.read_csv(kosaraju_summary, usecols=displayed_fields.__contains__)],
+                         ignore_index=True)
     data["runtime_ms"] = data["runtime_seconds_median"] * 1_000
     data["peak_python_kib"] = data["peak_python_bytes_median"] / 1024
     memory_columns = ["peak_python_kib"]
@@ -850,9 +854,12 @@ def show_benchmarks(section):
     st.caption(tr("Source {sha} · Python {python} · {trials} trials per configuration",
                   sha=environment["source_sha"][:12], python=environment["python"],
                   trials=environment["repetitions"]))
+    if kosaraju_summary.is_file():
+        st.caption(tr("Kosaraju was measured separately on the same reference graphs. "
+                      "Its SCC partitions were verified against NetworkX."))
     if section == "Algorithm Comparison":
-        traversal = data[data["algorithm"].isin(["dfs", "tarjan"])]
-        st.caption(tr("DFS finds one cycle witness. Tarjan returns the full SCC partition."))
+        traversal = data[data["algorithm"].isin(["dfs", "tarjan", "kosaraju"])]
+        st.caption(tr("DFS finds one cycle witness. Tarjan and Kosaraju return the full SCC partition."))
         st.dataframe(localized_table(traversal[["scenario", "algorithm", "events", "relations", "runtime_ms", *memory_columns]]),
                      hide_index=True)
         columns = ["scenario", "algorithm", "cost_median", "proven_trials", "candidates_explored_median",
@@ -875,7 +882,8 @@ def show_benchmarks(section):
         methods = sorted(subset["algorithm"].unique())
         sizes = sorted(subset["events"].unique())
         left, right = st.columns(2)
-        algorithms = left.multiselect(tr("Algorithms"), methods, default=methods, key=f"perf-methods-{suite}")
+        algorithms = left.multiselect(tr("Algorithms"), methods, default=methods, key=f"perf-methods-{suite}",
+                                      format_func=lambda method: "DFS" if method == "dfs" else method.capitalize())
         events = right.multiselect(tr("Event counts"), sizes, default=sizes, key=f"perf-sizes-{suite}")
         filtered = subset[subset["algorithm"].isin(algorithms) & subset["events"].isin(events)]
         if filtered.empty:
@@ -888,8 +896,8 @@ def show_benchmarks(section):
             units = measurements[metric]
             points = filtered[["scenario", "events", "relations", "algorithm", units]].dropna().copy()
             points["scenario"] = points["scenario"].map(lambda name: tr(f"{name}.json"))
-            colors = alt.Scale(domain=["dfs", "tarjan", "detector", "greedy", "branch_and_bound"],
-                               range=[CYCLE, TRAVEL, PREREQUISITE, "#a34b17", "#a33260"])
+            colors = alt.Scale(domain=["dfs", "tarjan", "detector", "kosaraju"],
+                               range=[CYCLE, TRAVEL, PREREQUISITE, "#a33260"])
             chart = alt.Chart(points).mark_circle(size=105, opacity=0.8, stroke="white", strokeWidth=1).encode(
                 x=alt.X("events:Q", title=tr("Events"), axis=alt.Axis(format="d", tickMinStep=1)),
                 y=alt.Y(f"{units}:Q", title=tr(metric)),

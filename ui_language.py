@@ -254,8 +254,10 @@ ALBANIAN = {
     "Published reference measurements": "Matjet referuese të publikuara",
     "Run the benchmark to generate the reference tables and figures.":
         "Ekzekuto benchmark-un për të gjeneruar tabelat dhe figurat referuese.",
-    "DFS finds one cycle witness. Tarjan returns the full SCC partition.":
-        "DFS gjen një dëshmi cikli. Tarjan jep ndarjen në komponentë fort të lidhur.",
+    "DFS finds one cycle witness. Tarjan and Kosaraju return the full SCC partition.":
+        "DFS gjen një dëshmi cikli. Tarjan dhe Kosaraju japin ndarjen në komponentë të lidhur fort.",
+    "Kosaraju was measured separately on the same reference graphs. Its SCC partitions were verified against NetworkX.":
+        "Kosaraju u mat veçmas mbi të njëjtat grafe referuese. Ndarja në komponentë të lidhur fort u verifikua me NetworkX.",
     "A missing cost indicates that no feasible result was returned. A capped search does not prove optimality.":
         "Një kosto bosh tregon se kërkimi nuk ktheu riparim të vlefshëm. Me arritjen e kufirit, minimumi mbetet i paprovuar.",
     "Benchmark suite": "Grupi i provave",

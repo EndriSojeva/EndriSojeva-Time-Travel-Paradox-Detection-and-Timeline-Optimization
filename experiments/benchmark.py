@@ -22,6 +22,7 @@ import networkx as nx
 import pandas as pd
 
 from timetravel.algorithms.dfs import find_cycle
+from timetravel.algorithms.kosaraju import kosaraju_components
 from timetravel.algorithms.tarjan import strongly_connected_components
 from timetravel.detection import detect_paradoxes
 from timetravel.repair import EditKind, RepairEdit, SearchLimits, default_edits, repair_timeline
@@ -142,20 +143,22 @@ def _detection_workloads(profile, examples):
     ]
 
 
-def _detection_rows(profile, repetitions, examples, process_memory):
+def _detection_rows(profile, repetitions, examples, process_memory, *, methods=("dfs", "tarjan", "detector")):
     for name, family, graph, rules, seed, probability, parameters, expected_cycles, truth in _detection_workloads(profile, examples):
         reference = {frozenset(group) for group in nx.strongly_connected_components(graph)}
         cyclic_count = sum(len(group) > 1 or any(graph.has_edge(node, node) for node in group) for group in reference)
         if expected_cycles is not None and expected_cycles != cyclic_count:
             raise AssertionError(f"Generated truth disagrees with NetworkX: {name}")
         functions = {"dfs": partial(find_cycle, graph), "tarjan": partial(strongly_connected_components, graph),
+                     "kosaraju": partial(kosaraju_components, graph),
                      "detector": partial(detect_paradoxes, graph, rules)}
-        for method, trial, result, replay, elapsed, peak, resident in _samples(functions, repetitions, process_memory):
+        selected = {method: functions[method] for method in methods}
+        for method, trial, result, replay, elapsed, peak, resident in _samples(selected, repetitions, process_memory):
             scores = {}
             if method == "dfs":
                 correct = (result is not None) == bool(cyclic_count) and (result is None or (
                     result[0] == result[-1] and all(graph.has_edge(a, b) for a, b in zip(result, result[1:]))))
-            elif method == "tarjan":
+            elif method in {"tarjan", "kosaraju"}:
                 correct = {frozenset(group) for group in result} == reference
             else:
                 scores = score_violations(result.violations, truth)
