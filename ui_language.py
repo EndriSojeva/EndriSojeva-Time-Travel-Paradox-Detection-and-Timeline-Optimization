@@ -131,6 +131,15 @@ ALBANIAN = {
     "Timeline Repair": "Riparimi i vijës kohore",
     "Algorithm Comparison": "Krahasimi i algoritmeve",
     "Performance Analysis": "Analiza e performancës",
+    "Four-method repair experiment": "Eksperimenti me katër metoda riparimi",
+    "Final detection measurements": "Matjet finale të zbulimit",
+    "Download final measurements": "Shkarko matjet finale",
+    "Trip evidence time (ms)": "Koha e provave sipas udhëtimit (ms)",
+    "The table reports the actual solver used and median measurements across the published trials.":
+        "Tabela tregon zgjidhësin e përdorur dhe medianat e provave të publikuara.",
+    "The million-event run uses a sparser graph and one trial. Trip evidence is timed separately.":
+        "Matja me një milion ngjarje përdor graf më të rrallë dhe një provë. Provat sipas udhëtimit maten veçmas.",
+    "conflict-ring-14": "Unaza me 14 konflikte",
     "Extended scaling experiment": "Eksperimenti i zgjeruar i shkallëzimit",
     "Same machine and workloads. Times are medians of three alternating pairs. Memory and search counters come from separate trials.":
         "E njëjta makinë dhe të njëjtët skenarë. Kohët janë medianat e tri palëve të alternuara. Memoria dhe numëruesit e kërkimit vijnë nga prova të veçanta.",
