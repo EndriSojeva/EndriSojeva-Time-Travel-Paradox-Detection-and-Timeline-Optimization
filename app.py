@@ -878,7 +878,8 @@ def show_benchmarks(section):
                              key="benchmark-suite")
         if suite == "repair":
             show_final_measurements("repair", expanded=True)
-            show_reference_figures(reference, ("repair_costs", "repair_search"))
+            show_reference_figures(reference, ("repair_costs", "repair_search",
+                                               "repair_resources_by_size", "repair_attempts_by_size"))
             return
         subset = data[data["suite"] == suite]
         methods = sorted(subset["algorithm"].unique())
@@ -922,7 +923,7 @@ def show_benchmarks(section):
             st.dataframe(localized_table(shown), hide_index=True)
             st.download_button(tr("Download filtered results"), shown.to_csv(index=False),
                                f"{suite}-performance.csv", "text/csv")
-        names = ("detection_scaling",) if suite == "detection" else ("repair_search",)
+        names = ("detection_scaling", "paired_detector_runtime")
         show_reference_figures(reference, names)
         if suite == "detection":
             show_final_measurements("detection")
