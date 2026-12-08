@@ -681,9 +681,9 @@ def show_extended_scaling():
                                      file_name="scaling-paired-timing.csv", mime="text/csv")
 
 
-def show_final_measurements(section):
+def show_final_measurements(suite):
     root = Path(__file__).parent / "results" / "final"
-    if section == "Algorithm Comparison":
+    if suite == "repair":
         path = root / "repair.json"
         if not path.is_file():
             return
@@ -790,6 +790,9 @@ def show_benchmarks(section):
         suite = st.selectbox(tr("Benchmark suite"), ["detection", "repair"],
                              format_func=lambda option, translate=formatter(): translate(option.title()),
                              key="benchmark-suite")
+        if suite == "repair":
+            show_final_measurements("repair")
+            st.subheader(tr("Historical repair measurements"))
         subset = data[data["suite"] == suite]
         methods = sorted(subset["algorithm"].unique())
         sizes = sorted(subset["events"].unique())
@@ -999,8 +1002,8 @@ if section in ("Dashboard", "Graph Builder", "Paradox Detection", "Timeline Repa
 else:
     if section == "Algorithm Comparison":
         show_live_comparison(upload, edited, use_edited)
-        show_final_measurements(section)
+        show_final_measurements("repair")
         st.subheader(tr("Published reference measurements"))
     show_benchmarks(section)
     if section == "Performance Analysis":
-        show_final_measurements(section)
+        show_final_measurements("detection")
