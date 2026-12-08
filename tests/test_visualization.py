@@ -51,6 +51,14 @@ def test_streamlit_live_comparison_and_performance_filters():
                  and "events" in table.value.columns)
     assert set(large.events) == {2000, 10_000, 50_000, 100_000}
     assert large.correct_trials.eq(3).all()
+    next(widget for widget in app.selectbox if widget.key == "benchmark-suite").set_value("repair").run()
+    size = next(widget for widget in app.selectbox if widget.key == "repair-performance-size")
+    size.set_value(200).run()
+    assert not app.exception
+    assert {row["Algorithm"] for row in app.dataframe[0].value.to_dict("records")} == {
+        "Greedy", "Beam Search", "Branch and Bound", "ILP",
+    }
+    assert not any(item.value == "Four-method repair experiment" for item in app.subheader)
 
 
 @pytest.mark.parametrize("chronological", [True, False])

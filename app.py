@@ -690,19 +690,37 @@ def show_extended_scaling():
                                      file_name="scaling-paired-timing.csv", mime="text/csv")
 
 
-def show_final_measurements(suite):
+def show_final_measurements(suite, *, expanded=False):
     root = Path(__file__).parent / "results" / "final"
     if suite == "repair":
-        path = root / "repair.json"
+        path = root / ("repair-performance.json" if expanded else "repair.json")
         if not path.is_file():
             return
-        st.subheader(tr("Four-method repair experiment"))
+        st.subheader(tr("Repair measurements" if expanded else "Four-method repair experiment"))
         rows = pd.DataFrame(json.loads(path.read_bytes())["samples"])
-        case = st.selectbox(tr("Illustrative scenario"), list(rows["scenario"].unique()),
-                            index=list(rows["scenario"].unique()).index("conflict-ring-14"),
+        if expanded:
+            sizes = sorted(rows["events"].unique())
+            size = st.selectbox(tr("Event counts"), [None, *sizes],
+                                format_func=lambda n: tr("All event counts") if n is None else str(n),
+                                key="repair-performance-size")
+            if size is not None:
+                rows = rows[rows["events"] == size]
+        cases = list(rows["scenario"].unique())
+        case = st.selectbox(tr("Illustrative scenario"), cases,
+                            index=cases.index("conflict-ring-14") if "conflict-ring-14" in cases else 0,
                             format_func=formatter(), key="final-repair-case")
         sample = rows[rows["scenario"] == case]
         budget = sample.iloc[0]
+        if expanded:
+            st.caption(tr("{events} events · {trials} trials per method", events=budget["events"],
+                          trials=sample["trial"].nunique()))
+            methods = list(REPAIR_METHODS.values())
+            selected = st.multiselect(tr("Algorithms"), methods, default=methods,
+                                      format_func=REPAIR_LABELS.__getitem__, key="repair-performance-methods")
+            sample = sample[sample["method"].isin(selected)]
+            if sample.empty:
+                st.info(tr("Select at least one algorithm and event count."))
+                return
         st.caption(tr("{attempts} edit attempts · {seconds:g} seconds · {alternatives} returned alternative",
                       attempts=budget["max_edit_attempts"], seconds=budget["max_seconds"],
                       alternatives=budget["max_alternatives"]))
@@ -831,12 +849,9 @@ def show_benchmarks(section):
                              format_func=lambda option, translate=formatter(): translate(option.title()),
                              key="benchmark-suite")
         if suite == "repair":
-            dataset = st.radio(tr("Repair dataset"), ["Four-method repair experiment", "Historical repair measurements"],
-                               format_func=formatter(), horizontal=True, key="repair-benchmark-dataset")
-            if dataset == "Four-method repair experiment":
-                show_final_measurements("repair")
-                show_reference_figures(reference, ("repair_costs", "repair_search"))
-                return
+            show_final_measurements("repair", expanded=True)
+            show_reference_figures(reference, ("repair_costs", "repair_search"))
+            return
         subset = data[data["suite"] == suite]
         methods = sorted(subset["algorithm"].unique())
         sizes = sorted(subset["events"].unique())

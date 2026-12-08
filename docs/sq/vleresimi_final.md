@@ -61,6 +61,12 @@ metodat kishin 800 prova ndryshimesh, 20 sekonda dhe një alternativë.
 Matjet përfshijnë edhe një provë me afat zero dhe një rast me ndërhyrje të
 renditura ku kërkesa për ILP përdor Branch-and-Bound.
 
+Te **Analiza e performancës → Riparimi**, grupi i zgjeruar mat katër
+metodat për secilin rast dhe përfshin skenarë me 50, 100 dhe 200 ngjarje.
+Skenarët e mëdhenj kanë edhe ngjarje konteksti jashtë katalogut të
+ndryshimeve. Kjo lejon të dallosh madhësinë e grafit nga numri i
+ndryshimeve të mundshme. [Matjet](../../results/final/repair-performance.json)
+
 [Matjet bazë](../../results/final/detection-baseline.json) ·
 [Matjet e përmirësuara](../../results/final/detection-current.json) ·
 [Krahasimi i katër metodave](../../results/final/repair.json)

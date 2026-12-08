@@ -11,11 +11,13 @@ from statistics import median
 from time import perf_counter
 
 from timetravel.detection import detect_paradoxes, explain_travel
+from timetravel.graph import event_attributes
 from timetravel.measurement import peak_resident_bytes
-from timetravel.repair import SearchLimits, repair_timeline
+from timetravel.models import Event
+from timetravel.repair import SearchLimits, default_edits, repair_timeline
 
 from .benchmark import _repair_cases, _samples, score_violations
-from .generate_scenarios import generate_sparse_timeline
+from .generate_scenarios import generate_overlapping_conflicts, generate_sparse_timeline
 
 
 def detection_run(size, repetitions, profile):
@@ -52,10 +54,21 @@ def detection_run(size, repetitions, profile):
             "samples": samples}
 
 
-def repair_run(examples, repetitions):
+def repair_run(examples, repetitions, *, expanded=False):
     cases = list(_repair_cases("scaling", examples))
     scenario = next(case for case in cases if case[0] == "conflict-ring-14")
     cases.append(("conflict-ring-14-no-time", *scenario[1:5], scenario[5], SearchLimits(800, 0, 1), scenario[7]))
+    if expanded:
+        names = {case[0] for case in cases}
+        cases.extend(case for case in _repair_cases("full", examples) if case[0] not in names)
+        for size, conflicts in ((50, 14), (100, 20), (200, 30)):
+            graph = generate_overlapping_conflicts(conflicts)
+            catalog = default_edits(graph)
+            for index in range(conflicts, size):
+                event = Event(f"e{index}", f"Context {index}", index)
+                graph.add_node(event.id, **event_attributes(event))
+            cases.append((f"large-repair-{size}", "conflict-ring", graph, None, catalog,
+                          (), SearchLimits(150, 4, 1), {"known_minimum": conflicts // 2}))
     rows = []
     for name, _, graph, rules, edits, protected, limits, parameters in cases:
         truth = parameters.get("known_minimum")
@@ -65,9 +78,10 @@ def repair_run(examples, repetitions):
         for method, trial, result, _, elapsed, python_peak, resident in _samples(functions, repetitions, True):
             upper = result.cost_upper_bound
             lower = result.cost_lower_bound
-            if ((lower is not None and lower > truth) or (upper is not None and upper < truth)
-                    or (result.minimum_cost_proven and upper != truth)
-                    or (result.best and not detect_paradoxes(result.best.graph, rules).consistent)):
+            contradicts_truth = truth is not None and (
+                (lower is not None and lower > truth) or (upper is not None and upper < truth)
+                or (result.minimum_cost_proven and upper != truth) or result.status == "no_solution")
+            if contradicts_truth or (result.best and not detect_paradoxes(result.best.graph, rules).consistent):
                 raise AssertionError(f"Invalid repair or bounds: {name}/{method}")
             rows.append({"scenario": name, "trial": trial, "method": method, "method_used": result.method_used,
                          "events": len(graph), "catalog_entries": len(edits), "known_minimum": truth,
@@ -83,7 +97,7 @@ def repair_run(examples, repetitions):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=("detection", "repair"))
+    parser.add_argument("suite", choices=("detection", "repair", "repair-performance"))
     parser.add_argument("--size", type=int, default=200_000)
     parser.add_argument("--repetitions", type=int, default=3)
     parser.add_argument("--source-sha")
@@ -98,7 +112,8 @@ def main():
         scipy = None
     revision = args.source_sha or subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     suite = (detection_run(args.size, args.repetitions, args.profile) if args.suite == "detection"
-             else repair_run(Path(__file__).resolve().parents[1] / "data" / "examples", args.repetitions))
+             else repair_run(Path(__file__).resolve().parents[1] / "data" / "examples", args.repetitions,
+                             expanded=args.suite == "repair-performance"))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps({"source_sha": revision, "python": platform.python_version(),
                                        "platform": platform.platform(), "networkx": version("networkx"),
