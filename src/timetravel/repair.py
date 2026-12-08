@@ -12,7 +12,7 @@ from time import monotonic
 import networkx as nx
 
 from . import operations
-from .constraints import DEFAULT_CONSTRAINTS, EventPreconditions, RequiredEvents, TimelineConstraint
+from .constraints import DEFAULT_CONSTRAINTS, EventPreconditions, ForbidCycles, NoDoublePresence, RequiredEvents, TimelineConstraint
 from .detection import DetectionReport, _inspect_repair_candidate, detect_paradoxes
 from .graph import get_event
 from .models import CausalRelation, Event, require_number, require_text
@@ -196,6 +196,7 @@ class RepairResult:
     limit_reason: str | None
     trace: SearchTrace | None = None
     cost_lower_bound: Fraction | None = None
+    method_used: str = "branch_and_bound"
 
     @property
     def best(self) -> Alternative | None:
@@ -272,7 +273,7 @@ class SearchContext:
 
     @cached_property
     def state_only(self) -> bool:
-        builtins = (*map(type, DEFAULT_CONSTRAINTS), EventPreconditions, RequiredEvents)
+        builtins = (*map(type, DEFAULT_CONSTRAINTS), EventPreconditions, RequiredEvents, ForbidCycles, NoDoublePresence)
         return self.constraints is None or all(type(rule) in builtins for rule in self.constraints)
 
     def time_available(self) -> bool:
@@ -331,8 +332,9 @@ def repair_timeline(graph: nx.DiGraph, constraints: Sequence[TimelineConstraint]
     from .algorithms.branch_bound import branch_and_bound
     from .algorithms.greedy import greedy
     from .algorithms.beam import beam_search
+    from .algorithms.ilp import solve_removals
 
-    if method not in ("greedy", "branch_and_bound", "beam_search"):
+    if method not in ("greedy", "branch_and_bound", "beam_search", "ilp"):
         raise ValueError(f"Unknown repair method: {method}")
     if method == "beam_search" and (type(beam_width) is not int or beam_width < 1):
         raise ValueError("Beam width must be a positive integer")
@@ -356,6 +358,7 @@ def repair_timeline(graph: nx.DiGraph, constraints: Sequence[TimelineConstraint]
     original = SearchState(graph, report, (1 << len(catalog)) - 1, _timeline_key(graph))
     context.explored.add(original.key if context.state_only else (original.key, ()))
     cost_lower_bound = None
+    method_used = method
     if report.consistent:
         states, status = (original,), RepairStatus.ALREADY_CONSISTENT
         cost_lower_bound = original.cost
@@ -369,7 +372,12 @@ def repair_timeline(graph: nx.DiGraph, constraints: Sequence[TimelineConstraint]
         states = beam_search(context, original, beam_width)
         status = RepairStatus.HEURISTIC if states else RepairStatus.NO_IMPROVEMENT
     else:
-        states, cost_lower_bound = branch_and_bound(context, original, use_greedy_bound)
+        solved = solve_removals(context, original) if method == "ilp" else None
+        if solved is None:
+            method_used = "branch_and_bound"
+            states, cost_lower_bound = branch_and_bound(context, original, use_greedy_bound)
+        else:
+            states, cost_lower_bound = solved
         status = RepairStatus.OPTIMAL if states else RepairStatus.NO_SOLUTION
     if context.limit_reason:
         status = RepairStatus.LIMIT_REACHED
@@ -382,4 +390,4 @@ def repair_timeline(graph: nx.DiGraph, constraints: Sequence[TimelineConstraint]
     )
     search_trace = trace.finish(states[0].path if states else None) if trace else None
     return RepairResult(status, alternatives, context.metrics, report, context.limit_reason, search_trace,
-                        cost_lower_bound)
+                        cost_lower_bound, method_used)

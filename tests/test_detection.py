@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import networkx as nx
@@ -10,7 +11,7 @@ from timetravel.detection import detect_paradoxes, explain_travel
 from timetravel.graph import build_graph
 from timetravel.models import CausalRelation, Event, EventStatus, StateChange
 from timetravel.operations import cancel_travel, prevent_travel, remove_event, travel_to_past
-from timetravel.scenarios import load_scenario
+from timetravel.scenarios import load_scenario, parse_scenario
 
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "data" / "examples"
@@ -49,6 +50,22 @@ def test_grandfather_reports_cause_and_explicit_existence_dependency():
     assert report.logical_violations[0].event_ids == ("e2", "e0")
     assert "prevented" in report.logical_violations[0].explanation
     assert detect_paradoxes(scenario.graph, []).consistent
+
+
+def test_optional_presence_and_cycle_policies_preserve_the_default():
+    loop = load_scenario(EXAMPLES / "consistent_loop.json")
+    strict = parse_scenario(json.dumps({**loop.data, "cycle_policy": "forbid"}))
+    assert detect_paradoxes(loop.graph, loop.constraints).consistent
+    assert [item.rule for item in detect_paradoxes(strict.graph, strict.constraints).violations] == ["forbidden_cycle"]
+    data = {"description": "Location example", "no_double_presence": True, "relations": [],
+            "events": [{"id": name, "label": name, "time": 1, "entities": ["person"], "location": place}
+                       for name, place in (("a", "North"), ("b", "South"), ("c", "North"))]}
+    conflicting = parse_scenario(json.dumps(data))
+    violation, = detect_paradoxes(conflicting.graph, conflicting.constraints).violations
+    assert violation.rule == "double_presence" and violation.event_ids == ("a", "b", "c")
+    data["events"][1]["time"] = 2
+    valid = parse_scenario(json.dumps(data))
+    assert detect_paradoxes(valid.graph, valid.constraints).consistent
 
 
 def test_overlapping_trips_in_one_component_have_distinct_witnesses_and_links():

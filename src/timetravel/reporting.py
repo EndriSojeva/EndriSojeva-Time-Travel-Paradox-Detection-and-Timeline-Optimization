@@ -32,6 +32,7 @@ def scenario_report(scenario, detection, detection_metrics, *, repair=None, conf
         lower, upper = repair.cost_lower_bound, repair.cost_upper_bound
         data["repair"] = {
             "configuration": configuration,
+            "method_used": repair.method_used,
             "status": repair.status,
             "limit_reason": repair.limit_reason,
             "optimality_proven": repair.optimality_proven,

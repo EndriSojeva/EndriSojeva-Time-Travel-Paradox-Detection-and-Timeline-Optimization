@@ -6,6 +6,8 @@ from typing import Protocol
 
 import networkx as nx
 
+from .algorithms.dfs import find_cycle
+from .algorithms.tarjan import strongly_connected_components
 from .graph import get_event
 from .models import EventStatus, require_text
 from .operations import TravelStatus
@@ -50,9 +52,15 @@ class ExclusiveState:
     """An entity attribute has one asserted value at a given instant."""
 
     def evaluate(self, graph: nx.DiGraph) -> list[ConstraintViolation]:
+        return self._evaluate(get_event(graph, node) for node in graph)
+
+    def evaluate_validated(self, graph: nx.DiGraph) -> list[ConstraintViolation]:
+        return self._evaluate(get_event(graph, node) for node, data in graph.nodes(data=True)
+                              if data.get("state_changes"))
+
+    def _evaluate(self, events) -> list[ConstraintViolation]:
         assertions = {}
-        for node in graph:
-            event = get_event(graph, node)
+        for event in events:
             if event.status != EventStatus.OCCURRED:
                 continue
             for change in event.state_changes:
@@ -67,6 +75,39 @@ class ExclusiveState:
                                 state_conflict=StateConflict(entity, attribute, tuple(values)))
             for (time, entity, attribute), (values, events) in assertions.items() if len(values) > 1
         ]
+
+
+class NoDoublePresence:
+    """An occurred entity may have only one declared location at an instant."""
+
+    def evaluate(self, graph: nx.DiGraph) -> list[ConstraintViolation]:
+        findings = {}
+        for node, data in graph.nodes(data=True):
+            if data.get("location") is None or _status(graph, node) != EventStatus.OCCURRED:
+                continue
+            event = get_event(graph, node)
+            for entity in event.entities:
+                places, events = findings.setdefault((event.time, entity), ({}, {}))
+                places[event.location] = None
+                events[node] = None
+        return [ConstraintViolation("double_presence", tuple(events),
+                                    f"At {time}, {entity} is present in multiple locations: {', '.join(places)}.")
+                for (time, entity), (places, events) in findings.items() if len(places) > 1]
+
+
+class ForbidCycles:
+    """Treat every directed cycle as a violation under the strict policy."""
+
+    def evaluate(self, graph: nx.DiGraph) -> list[ConstraintViolation]:
+        violations = []
+        for component in strongly_connected_components(graph):
+            if len(component) == 1 and not graph.has_edge(component[0], component[0]):
+                continue
+            witness = find_cycle(graph, component)
+            violations.append(ConstraintViolation("forbidden_cycle", witness[:-1],
+                                                  "The selected policy forbids this directed cycle.",
+                                                  ConstraintKind.CAUSAL, tuple(zip(witness, witness[1:]))))
+        return violations
 
 
 class CausalPrerequisites:

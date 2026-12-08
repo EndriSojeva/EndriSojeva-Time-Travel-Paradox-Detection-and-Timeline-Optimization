@@ -9,7 +9,7 @@ import networkx as nx
 
 from .algorithms.dfs import find_cycle
 from .algorithms.tarjan import strongly_connected_components
-from .constraints import DEFAULT_CONSTRAINTS, ConstraintKind, ConstraintViolation, TimelineConstraint
+from .constraints import DEFAULT_CONSTRAINTS, ConstraintKind, ConstraintViolation, ExclusiveState, TimelineConstraint
 from .graph import get_event, relation_kind
 from .models import CausalRelation, RelationKind
 from .operations import TravelStatus
@@ -137,7 +137,8 @@ def _structure(graph: nx.DiGraph) -> tuple:
 
 def _violations(graph, constraints) -> tuple[ConstraintViolation, ...]:
     rules = DEFAULT_CONSTRAINTS if constraints is None else constraints
-    return tuple(violation for rule in rules for violation in rule.evaluate(graph))
+    return tuple(violation for rule in rules for violation in
+                 (rule.evaluate_validated(graph) if type(rule) is ExclusiveState else rule.evaluate(graph)))
 
 
 def _inspect_repair_candidate(graph, constraints) -> DetectionReport:
