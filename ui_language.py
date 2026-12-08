@@ -18,7 +18,7 @@ ALBANIAN = {
     "Fourteen overlapping state conflicts form a ring. Each report is shared by two conflicts.":
         "Katërmbëdhjetë konflikte të mbivendosura formojnë një unazë. Çdo raport merr pjesë në dy konflikte.",
     "valid_timeline.json": "Vijë kohore e vlefshme",
-    **{f"Event {index}": f"Ngjarja {index}" for index in range(8)},
+    **{f"Event {index}": f"Ngjarja {index}" for index in range(14)},
     "Endri Sojeva · Time Travel Paradox Detection and Timeline Optimization": "Endri Sojeva · Zbulimi i paradokseve të udhëtimit në kohë dhe optimizimi i vijës kohore",
     "A mixed graph for future constraint and repair experiments.": "Graf i përzier për të provuar kufizimet dhe riparimin.",
     "Grandfather paradox: the traveler intervenes before their ancestor can survive to found the family, but their birth and departure are still recorded as having occurred.": "Paradoksi i gjyshit. Udhëtari pengon mbijetesën e paraardhësit, ndërsa lindja dhe nisja e tij figurojnë si të kryera.",

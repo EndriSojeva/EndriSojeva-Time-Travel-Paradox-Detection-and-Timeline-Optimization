@@ -27,9 +27,33 @@ modelin, provat, alternativat dhe matjet në shqip ose anglisht.
 | 5. Identifiko ngjarjet përgjegjëse. | Raporti i shkeljes jep rregullin, ID-të, lidhjet dhe parakushtin kur ekziston. Zgjedhja e shkeljes në Streamlit thekson provat në graf. [Raportimi](../../src/timetravel/reporting.py) · [Paradoksi i gjyshit](../../data/examples/grandfather_paradox.json) |
 | 6. Gjej vija kohore alternative të vlefshme. | Riparimi rivlerëson kandidatët dhe kthen alternativa të dallueshme me grafe të pavarura. Mund të kufizosh sa alternativa eksplorohen dhe sa kthehen. [Riparimi](../../src/timetravel/repair.py) · [Notebook 03](../../notebooks/03_Timeline_Repair.ipynb) |
 | 7. Minimizo koston totale. | Branch-and-Bound kërkon mbi një katalog të fundëm me kosto jonegative. Kostoja dhe statusi i optimalitetit shfaqen për çdo rezultat. [Riparimi](../../src/timetravel/repair.py) · [Testet e riparimit](../../tests/test_repair.py) |
-| 8. Krahaso disa qasje. | Krahasimi strukturor ekzekuton DFS, Tarjan dhe Kosaraju mbi të njëjtin skenar. Riparimi krahason Greedy, Beam Search dhe Branch-and-Bound me të njëjtat hyrje dhe kufij. [Algoritmet](../../src/timetravel/algorithms/) · [Notebook 04](../../notebooks/04_Algorithm_Comparison.ipynb) |
+| 8. Krahaso disa qasje. | Krahasimi strukturor ekzekuton DFS, Tarjan dhe Kosaraju. Riparimi krahason Greedy, Beam Search, Branch-and-Bound dhe ILP me të njëjtat hyrje e kufij dhe regjistron metodën e përdorur. [Algoritmet](../../src/timetravel/algorithms/) · [Vlerësimi final](vleresimi_final.md) |
 | 9. Analizo kohën dhe hapësirën. | Analiza jep kufijtë e përshkimit, validimit dhe kërkimit. Matjet japin kohën, kulmin e alokimeve Python dhe kulmin rezident të procesit. [Kompleksiteti](complexity_analysis.md) · [Metodologjia e matjeve](methodology.md#vlerësimi-eksperimental) |
-| 10. Testo skenarë gjithnjë e më kompleksë. | Profili i referencës përdor 10, 100, 500 dhe 2 000 ngjarje me dendësi të ndryshme. Riparimi testohet edhe mbi skenarë me një deri në pesë konflikte. [Notebook 05](../../notebooks/05_Performance_Analysis.ipynb) · [Përmbledhja CSV](../../results/reference/summary.csv) |
+| 10. Testo skenarë gjithnjë e më kompleksë. | Zbulimi u mat deri në 1 000 000 ngjarje në një graf të rrallë. Branch-and-Bound provoi koston 5 pas 602 provash në unazën me 10 konflikte. ILP provoi koston 7 në unazën me 14 konflikte. [Matjet e zgjeruara](scaling_results.md) · [Vlerësimi final](vleresimi_final.md) |
+
+## Hyrjet dhe daljet e profesorit
+
+| Hyrja | Ku deklarohet |
+| --- | --- |
+| Numri i ngjarjeve dhe koha | `events`, `time` dhe `event_count` opsional, që kontrollohet kundrejt listës. |
+| Varësitë dhe udhëtimet | `relations`, `travel_actions` dhe `interventions` në skenar. |
+| Entitetet dhe kostot | `entities`, `modification_cost` dhe tarifat e katalogut `repair_edits`. |
+| Kufizimet | `prerequisites`, `required_events`, `cycle_policy` dhe `no_double_presence`. |
+| Kufiri i alternativave | **Maksimumi i alternativave të eksploruara** në riparim. Ruhet te `repair.configuration.limits.max_explored_alternatives`. |
+
+| Pikat e detyrës | Ku shihet prova |
+| --- | --- |
+| 1–4. Konsistenca, paradokset, ngjarjet dhe prova shkakësore | **Zbulimi i paradokseve** dhe `detection.consistent`, `cycles`, `violations`, `travel_evidence` në eksport. |
+| 5–6. Vija e riparuar dhe kostoja totale | Grafi pas riparimit, lista e ndryshimeve dhe `repair.alternatives[].cost` në raport. |
+| 7 dhe 13. Vijat e eksploruara dhe provat e ndryshimeve | `repair.counters.alternatives_explored` dhe `candidates_explored` paraqiten veçmas. |
+| 8, 9, 15 dhe 16. Koha dhe memoria | Te `detection.measurement` dhe `repair.measurement` ruhen koha, alokimet e gjurmuara Python dhe kulmi rezident kur matet. |
+| 11. Zbulimet e sakta | CSV-të e eksperimentit japin `correctly_detected_paradoxes`, `false_positive_paradoxes` dhe `missed_paradoxes` për raste me përgjigje të njohura. |
+| 12. Numri i ngjarjeve | `events_analyzed` në raport dhe `events` në matjet e shkallëzimit. |
+| 14. Kostoja minimale | `repair.minimum_cost` dhe `minimum_cost_proven`. Kur kërkimi kufizohet, kontrollo edhe `cost_lower_bound` dhe `cost_upper_bound`. |
+| 17. Shkallëzimi | **Analiza e performancës** dhe matjet e publikuara për madhësi të ndryshme. |
+| 18. Hapësira e shkurtuar | `exact_prefix_discard_share_pct` për vendimet ekzakte dhe `raw_prefix_space_pruned_pct` për hapësirën e plotë të prefikseve kur katalogu është i vogël. |
+
+Pika 10 e listës së daljeve është titulli i metrikave. [Kodi i raportimit](../../src/timetravel/reporting.py) · [CSV-të e shkallëzimit](../../results/scaling/current/raw.csv)
 
 ## Rastet kryesore
 
@@ -62,6 +86,23 @@ kërkimi arriti 1 000 prova dhe gjeti koston 27 me optimalitet të paprovuar.
 Kjo është arsyeja pse raporti i riparimit jep veçmas koston, numrin e
 provave, alternativat e eksploruara, shkurtimet dhe statusin e provës.
 [Kompleksiteti](complexity_analysis.md) · [Rezultatet e optimizimit](optimization_results.md)
+
+## Provë e punuar dhe kufijtë
+
+Te **Udhëtime të mbivendosura**, udhëtimi A pengon hapjen e arkivit, ndërsa
+të dyja nisjet figurojnë të kryera dhe varen nga hapja. **Provat sipas
+udhëtimit** tregojnë një shteg për secilin udhëtim dhe lidhjen e shkelur.
+Heqja e dy varësive në katalog kushton 3 + 3 = 6. Parandalimi i udhëtimit A
+kushton 2, rikthen hapjen dhe i plotëson të dyja varësitë. Çdo riparim
+duhet të përdorë të paktën një ndryshim dhe tarifa më e ulët në katalog
+është 2. Kjo provon minimumin për rastin. [Skenari](../../data/examples/overlapping_trips.json)
+
+Nëse kërkimi ndërpritet, kufiri i poshtëm vlen për çdo plan të mundshëm
+brenda katalogut. Kufiri i sipërm shfaqet kur sistemi ka gjetur një plan
+të vlefshëm. Dy efektet mbi të njëjtën fushë zbatohen sipas rendit të
+deklaruar në skenar. ILP trajton heqjet e ngjarjeve pa lidhje dhe me
+kosto të plota, ndërsa skenarët me varësi nga rendi kalojnë te
+Branch-and-Bound. [Vlerësimi final](vleresimi_final.md)
 
 ## Rendi i demonstrimit
 

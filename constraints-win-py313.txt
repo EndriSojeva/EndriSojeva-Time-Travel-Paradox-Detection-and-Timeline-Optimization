@@ -1,5 +1,5 @@
 # Constraints verified with CPython 3.13 on Windows x64.
-# Use with: python -m pip install -c constraints-win-py313.txt -e '.[dev]'
+# Use with: python -m pip install -c constraints-win-py313.txt -e '.[dev,ilp]'
 altair==6.3.0
 anyio==4.16.0
 argon2-cffi==25.1.0
@@ -100,6 +100,7 @@ rfc3339-validator==0.1.4
 rfc3986-validator==0.1.1
 rfc3987-syntax==1.1.0
 rpds-py==2026.9.1
+scipy==1.17.1
 Send2Trash==2.2.0
 six==1.17.0
 soupsieve==4.1.2

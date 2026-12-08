@@ -6,7 +6,7 @@ Academic Python project by Endri Sojeva. The project models events and causal
 relations as a directed graph, with cycle witnesses and rule-based consistency
 validation and finite minimum-cost timeline repair.
 
-The project includes a graph model, validated timeline edits, nine illustrative
+The project includes a graph model, validated timeline edits, ten illustrative
 scenarios, five notebooks and a Streamlit interface. A causal cycle alone does
 not establish a logical paradox. Choose **Paradox Detection** in Streamlit to
 inspect cycle witnesses and conflicts. Choose **Timeline Repair** to compare
@@ -27,7 +27,7 @@ constraints file records the versions used for the Windows submission check:
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -c constraints-win-py313.txt -e '.[dev]'
+.\.venv\Scripts\python.exe -m pip install -c constraints-win-py313.txt -e '.[dev,ilp]'
 .\.venv\Scripts\python.exe -m pytest
 .\.venv\Scripts\python.exe -m streamlit run app.py
 ```
@@ -50,7 +50,12 @@ Builder, Paradox Detection and Timeline Repair. Start from a file under
 `required_events`, for example `["e0"]`. Timeline Repair exposes separate budgets
 for edit attempts, distinct alternatives explored and alternatives returned.
 
-**Timeline Repair** offers Greedy, Branch-and-Bound, and Beam Search.
+**Timeline Repair** offers Greedy, Branch-and-Bound, Beam Search and optional ILP.
+Use `pip install -e '.[dev,ilp]'` to install its SciPy/HiGHS backend.
+Open [the fourteen-conflict ring](data/examples/conflict_ring_14.json) to run
+**Compare all four algorithms** with the same limits. The ILP model covers
+independent integer-cost event removals and returns one optimum. Streamlit
+reports the solver used when an unsupported catalog falls back to Branch-and-Bound.
 Beam Search retains a configurable number of candidate states per edit depth,
 prioritizing fewer violations and lower accumulated cost. Its answer is
 heuristic. Use **Compare all three algorithms** to compare results and measured
@@ -137,6 +142,8 @@ after runs.
 
 The [extended scaling experiment](docs/scaling_results.md) compares pinned
 engines on sparse graphs of up to 100,000 events and intertwined repairs.
+See the [final evaluation](docs/final_evaluation.md) for the four-solver
+comparison, optional consistency policies and the larger sparse workloads.
 
 ## Layout
 
