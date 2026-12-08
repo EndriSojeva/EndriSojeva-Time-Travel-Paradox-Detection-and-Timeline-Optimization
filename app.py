@@ -3,6 +3,7 @@
 import json
 from dataclasses import asdict, replace
 from functools import partial
+from fractions import Fraction
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -700,9 +701,28 @@ def show_final_measurements(section):
                           "Method used": REPAIR_LABELS[outcomes["method_used"]],
                           "Best feasible cost": outcomes["upper"] or "—",
                           "Certified lower bound": outcomes["lower"] or "—",
+                          "Status": tr("No feasible repair found") if not outcomes["upper"]
+                          else tr("Minimum proven") if trials["minimum_proven"].all() else tr("Feasible repair"),
                           "Minimum proven": f"{trials['minimum_proven'].sum()}/{len(trials)}",
                           "Edit attempts": trials["attempts"].median(),
-                          "Time (ms)": round(trials["seconds"].median() * 1000, 2)})
+                          "Time (ms)": round(trials["seconds"].median() * 1000, 2),
+                          "Resident peak (MiB)": round(trials["resident_bytes"].median() / 1024**2, 2)})
+        metrics = ["Best feasible cost", "Time (ms)", "Resident peak (MiB)", "Edit attempts"]
+        metric = st.selectbox(tr("Chart metric"), metrics, format_func=formatter(), key="final-repair-metric")
+        points = pd.DataFrame(table)
+        points["value"] = points[metric].map(
+            lambda value: None if value == "—" or pd.isna(value) else float(Fraction(str(value))))
+        chart = alt.Chart(points).mark_bar().encode(
+            x=alt.X("value:Q", title=tr(metric)),
+            y=alt.Y("Algorithm:N", title=None, scale=alt.Scale(domain=points["Algorithm"].tolist())),
+            color=alt.Color("Status:N", title=tr("Status")),
+            tooltip=[alt.Tooltip(f"{key}:N", title=tr(key))
+                     for key in ("Algorithm", "Method used", "Status", "Minimum proven")]
+                    + [alt.Tooltip("value:Q", title=tr(metric), format=".2f")],
+        ).properties(height=190)
+        st.altair_chart(chart)
+        if metric == "Best feasible cost":
+            st.caption(tr("A missing bar means no feasible cost was published for that method."))
         st.dataframe(localized_table(table), hide_index=True)
         st.download_button(tr("Download final measurements"), path.read_bytes(), path.name, "application/json")
     else:
@@ -979,6 +999,8 @@ if section in ("Dashboard", "Graph Builder", "Paradox Detection", "Timeline Repa
 else:
     if section == "Algorithm Comparison":
         show_live_comparison(upload, edited, use_edited)
+        show_final_measurements(section)
         st.subheader(tr("Published reference measurements"))
     show_benchmarks(section)
-    show_final_measurements(section)
+    if section == "Performance Analysis":
+        show_final_measurements(section)

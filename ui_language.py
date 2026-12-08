@@ -132,6 +132,10 @@ ALBANIAN = {
     "Algorithm Comparison": "Krahasimi i algoritmeve",
     "Performance Analysis": "Analiza e performancës",
     "Four-method repair experiment": "Eksperimenti me katër metoda riparimi",
+    "No feasible repair found": "Pa riparim të gjetur",
+    "Feasible repair": "Riparim i vlefshëm",
+    "A missing bar means no feasible cost was published for that method.":
+        "Një shirit që mungon tregon se nuk është publikuar një kosto e vlefshme për atë metodë.",
     "Final detection measurements": "Matjet finale të zbulimit",
     "Download final measurements": "Shkarko matjet finale",
     "Trip evidence time (ms)": "Koha e provave sipas udhëtimit (ms)",
