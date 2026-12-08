@@ -26,6 +26,8 @@ def main():
 
     rows = pd.read_json(root / "final" / "repair-performance.json", typ="series")["samples"]
     repair = pd.DataFrame(rows)
+    rings = repair[repair["scenario"].isin(["conflict-ring-6", "conflict-ring-10", "conflict-ring-14"])].copy()
+    rings["runtime_ms"] = rings["seconds"] * 1000
     selected = ["conflict-ring-14", "large-repair-50", "large-repair-100", "large-repair-200"]
     repair = repair[repair["scenario"].isin(selected)].copy()
     repair["runtime_ms"] = repair["seconds"] * 1000
@@ -44,6 +46,24 @@ def main():
     axes[0].legend(ncols=2, fontsize=8, loc="upper left")
     fig.suptitle("Repair resources by workload · one trial per method and size")
     fig.savefig(output / "repair_resources_by_size.png", dpi=180, facecolor="white")
+    plt.close(fig)
+
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.4), layout="constrained")
+    for ax, field, ylabel in zip(axes, ("attempts", "runtime_ms"),
+                                  ("Edit attempts", "Execution time (ms)"), strict=True):
+        for (method, label), color, marker in zip(labels.items(), palette, ("o", "s", "^", "D"), strict=True):
+            # These selected rings use the requested solver for all four series.
+            group = rings[rings["method"] == method].sort_values("events")
+            if not group["method_used"].eq(method).all():
+                raise ValueError(f"Conflict-ring evidence uses a fallback for {label}")
+            ax.plot(group["events"], group[field], marker=marker, color=color, label=label)
+        ax.set(xlabel="Overlapping conflicts", ylabel=ylabel)
+        ax.set_xticks(sorted(rings["events"].unique()))
+        ax.grid(axis="y", alpha=0.22)
+    axes[1].legend(ncols=2, fontsize=8, loc="upper left")
+    fig.suptitle("Four repair methods on conflict rings · one trial per method and size")
+    fig.supxlabel("800-attempt limit. ILP counts edits replayed for validation.", fontsize=9)
+    fig.savefig(output / "four_method_conflict_rings.png", dpi=180, facecolor="white")
     plt.close(fig)
 
     fig, ax = plt.subplots(figsize=(8, 4.5), layout="constrained")
