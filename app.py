@@ -434,8 +434,8 @@ def show_repair(scenario, filename, chronological):
         st.caption(tr("ILP and the four-way comparison request one alternative. "
                       "ILP uses Branch-and-Bound when the catalog or solver is unsupported."))
         submitted = st.form_submit_button(tr("Find repairs"))
+        compare_four = st.form_submit_button(tr("Compare all four algorithms"), type="primary")
         compare = st.form_submit_button(tr("Compare all three algorithms"))
-        compare_four = st.form_submit_button(tr("Compare all four algorithms"))
     if submitted or compare or compare_four:
         catalog = scenario.repair_edits
         if catalog is None:
@@ -606,6 +606,15 @@ def show_live_comparison(upload, edited, use_edited):
         st.session_state["live-traversal-comparison"] = key, rows
     stored_key, rows = st.session_state.get("live-traversal-comparison", (None, []))
     if stored_key == key and rows:
+        metrics = ["Median time (ms)", "Median Python peak (KiB)", "Median resident peak (MiB)"]
+        metric = st.selectbox(tr("Chart metric"), metrics, format_func=formatter(), key="live-traversal-metric")
+        chart = alt.Chart(pd.DataFrame(rows)).mark_bar(color=CYCLE).encode(
+            x=alt.X(field=metric, type="quantitative", title=tr(metric)),
+            y=alt.Y("Algorithm:N", title=None, sort=["DFS", "Tarjan", "Kosaraju"]),
+            tooltip=[alt.Tooltip("Algorithm:N", title=tr("Algorithm")),
+                     alt.Tooltip(field=metric, type="quantitative", title=tr(metric), format=".3f")],
+        ).properties(height=150)
+        st.altair_chart(chart)
         st.dataframe(localized_table(rows), hide_index=True)
         st.download_button(tr("Download traversal comparison"), pd.DataFrame(rows).to_csv(index=False),
                            "traversal-comparison.csv", "text/csv")
@@ -743,6 +752,15 @@ def show_final_measurements(suite):
         st.download_button(tr("Download final measurements"), paths[-1].read_bytes(), paths[-1].name, "application/json")
 
 
+def show_reference_figures(reference, names):
+    with st.expander(tr("Original reference figures (English)" if in_albanian() else
+                        "Published reference figures")):
+        for name in names:
+            path = reference / "figures" / f"{name}.png"
+            if path.is_file():
+                st.image(str(path))
+
+
 def show_benchmarks(section):
     reference = Path(__file__).parent / "results" / "reference"
     if not (reference / "summary.csv").is_file():
@@ -786,6 +804,7 @@ def show_benchmarks(section):
         else:
             st.image(str(reference / "figures" / "repair_costs.png"))
         st.caption(tr("A missing cost indicates that no feasible result was returned. A capped search does not prove optimality."))
+        show_reference_figures(reference, ("optimization_comparison",))
     else:
         suite = st.selectbox(tr("Benchmark suite"), ["detection", "repair"],
                              format_func=lambda option, translate=formatter(): translate(option.title()),
@@ -795,6 +814,7 @@ def show_benchmarks(section):
                                format_func=formatter(), horizontal=True, key="repair-benchmark-dataset")
             if dataset == "Four-method repair experiment":
                 show_final_measurements("repair")
+                show_reference_figures(reference, ("repair_costs", "repair_search"))
                 return
         subset = data[data["suite"] == suite]
         methods = sorted(subset["algorithm"].unique())
@@ -838,13 +858,8 @@ def show_benchmarks(section):
             st.dataframe(localized_table(shown), hide_index=True)
             st.download_button(tr("Download filtered results"), shown.to_csv(index=False),
                                f"{suite}-performance.csv", "text/csv")
-        with st.expander(tr("Original reference figures (English)" if in_albanian() else
-                            "Published reference figures")):
-            names = ("detection_scaling",) if suite == "detection" else ("repair_search",)
-            for name in names:
-                path = reference / "figures" / f"{name}.png"
-                if path.is_file():
-                    st.image(str(path))
+        names = ("detection_scaling",) if suite == "detection" else ("repair_search",)
+        show_reference_figures(reference, names)
         if suite == "detection":
             show_final_measurements("detection")
         show_extended_scaling()
