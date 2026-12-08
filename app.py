@@ -791,8 +791,11 @@ def show_benchmarks(section):
                              format_func=lambda option, translate=formatter(): translate(option.title()),
                              key="benchmark-suite")
         if suite == "repair":
-            show_final_measurements("repair")
-            st.subheader(tr("Historical repair measurements"))
+            dataset = st.radio(tr("Repair dataset"), ["Four-method repair experiment", "Historical repair measurements"],
+                               format_func=formatter(), horizontal=True, key="repair-benchmark-dataset")
+            if dataset == "Four-method repair experiment":
+                show_final_measurements("repair")
+                return
         subset = data[data["suite"] == suite]
         methods = sorted(subset["algorithm"].unique())
         sizes = sorted(subset["events"].unique())
@@ -837,10 +840,13 @@ def show_benchmarks(section):
                                f"{suite}-performance.csv", "text/csv")
         with st.expander(tr("Original reference figures (English)" if in_albanian() else
                             "Published reference figures")):
-            for name in ("detection_scaling", "repair_search", "optimization_comparison"):
+            names = ("detection_scaling",) if suite == "detection" else ("repair_search",)
+            for name in names:
                 path = reference / "figures" / f"{name}.png"
                 if path.is_file():
                     st.image(str(path))
+        if suite == "detection":
+            show_final_measurements("detection")
         show_extended_scaling()
     st.caption(tr("Python peak shows allocations during a traced replay in KiB. "
                   "Resident peak, when available, shows the isolated worker high-water mark in MiB, including startup and input."))
@@ -1005,5 +1011,3 @@ else:
         show_final_measurements("repair")
         st.subheader(tr("Published reference measurements"))
     show_benchmarks(section)
-    if section == "Performance Analysis":
-        show_final_measurements("detection")
