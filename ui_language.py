@@ -134,6 +134,12 @@ ALBANIAN = {
     "Four-method repair experiment": "Eksperimenti me katër metoda riparimi",
     "Historical repair measurements": "Matjet historike të riparimit",
     "Repair dataset": "Grupi i matjeve të riparimit",
+    "Graph traversal": "Përshkimi i grafit",
+    "Matched 200,000-event comparison": "Krahasimi mbi të njëjtin graf me 200 000 ngjarje",
+    "Million-event run": "Matja me një milion ngjarje",
+    "Download JSON · {version}": "Shkarko JSON · {version}",
+    "{attempts} edit attempts · {seconds:g} seconds · {alternatives} returned alternative":
+        "{attempts} prova ndryshimesh · {seconds:g} sekonda · {alternatives} alternativë për kthim",
     "No feasible repair found": "Pa riparim të gjetur",
     "Feasible repair": "Riparim i vlefshëm",
     "A missing bar means no feasible cost was published for that method.":
