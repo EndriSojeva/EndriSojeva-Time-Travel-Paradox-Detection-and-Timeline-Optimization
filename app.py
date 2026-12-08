@@ -702,6 +702,10 @@ def show_final_measurements(suite):
                             index=list(rows["scenario"].unique()).index("conflict-ring-14"),
                             format_func=formatter(), key="final-repair-case")
         sample = rows[rows["scenario"] == case]
+        budget = sample.iloc[0]
+        st.caption(tr("{attempts} edit attempts · {seconds:g} seconds · {alternatives} returned alternative",
+                      attempts=budget["max_edit_attempts"], seconds=budget["max_seconds"],
+                      alternatives=budget["max_alternatives"]))
         st.caption(tr("The table reports the actual solver used and median measurements across the published trials."))
         table = []
         for method, trials in sample.groupby("method", sort=False):
@@ -747,9 +751,26 @@ def show_final_measurements(suite):
                          "Trials": len(trials), "Runtime (ms)": round(run["median_seconds"] * 1000, 2),
                          "Resident peak (MiB)": round(max(item["resident_bytes"] for item in trials) / 1024**2, 2),
                          "Trip evidence time (ms)": round(median(item["trip_evidence_seconds"] for item in trials) * 1000, 2)})
+        paired = pd.DataFrame(rows[:2])
+        st.markdown(f"**{tr('Matched 200,000-event comparison')}**")
+        metrics = ["Runtime (ms)", "Resident peak (MiB)", "Trip evidence time (ms)"]
+        metric = st.selectbox(tr("Chart metric"), metrics, format_func=formatter(), key="final-detection-metric")
+        chart = alt.Chart(paired).mark_bar().encode(
+            x=alt.X(field=metric, type="quantitative", title=tr(metric)),
+            y=alt.Y("Version:N", title=None, sort=paired["Version"].tolist()),
+            color=alt.Color("Version:N", legend=None),
+            tooltip=[alt.Tooltip("Version:N", title=tr("Version")),
+                     alt.Tooltip(field=metric, type="quantitative", title=tr(metric), format=".2f")],
+        ).properties(height=105)
+        st.altair_chart(chart)
+        st.dataframe(localized_table(paired), hide_index=True)
+        st.markdown(f"**{tr('Million-event run')}**")
         st.caption(tr("The million-event run uses a sparser graph and one trial. Trip evidence is timed separately."))
-        st.dataframe(localized_table(rows), hide_index=True)
-        st.download_button(tr("Download final measurements"), paths[-1].read_bytes(), paths[-1].name, "application/json")
+        st.dataframe(localized_table(rows[2:]), hide_index=True)
+        for column, path, label in zip(st.columns(3), paths,
+                                       ("Baseline", "With improvements", "Million-event run"), strict=True):
+            column.download_button(tr("Download JSON · {version}", version=tr(label)),
+                                   path.read_bytes(), path.name, "application/json")
 
 
 def show_reference_figures(reference, names):
@@ -1022,7 +1043,13 @@ if section in ("Dashboard", "Graph Builder", "Paradox Detection", "Timeline Repa
         show_detection(scenario, scenario_key, chronological)
 else:
     if section == "Algorithm Comparison":
-        show_live_comparison(upload, edited, use_edited)
-        show_final_measurements("repair")
-        st.subheader(tr("Published reference measurements"))
-    show_benchmarks(section)
+        traversal, repair, reference = st.tabs([tr("Graph traversal"), tr("Repair"),
+                                               tr("Published reference measurements")])
+        with traversal:
+            show_live_comparison(upload, edited, use_edited)
+        with repair:
+            show_final_measurements("repair")
+        with reference:
+            show_benchmarks(section)
+    else:
+        show_benchmarks(section)
