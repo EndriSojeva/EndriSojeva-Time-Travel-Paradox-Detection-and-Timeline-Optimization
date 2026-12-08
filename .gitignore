@@ -17,6 +17,9 @@ results/reference/*
 !results/reference/raw.csv
 !results/reference/summary.csv
 !results/reference/environment.json
+!results/reference/kosaraju_raw.csv
+!results/reference/kosaraju_summary.csv
+!results/reference/kosaraju_environment.json
 !results/reference/comparison.csv
 !results/reference/baseline_raw.csv
 !results/reference/baseline_environment.json

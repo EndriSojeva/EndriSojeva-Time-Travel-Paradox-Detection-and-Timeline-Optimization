@@ -44,6 +44,13 @@ def test_streamlit_live_comparison_and_performance_filters():
     filtered = app.dataframe[0].value
     assert len(filtered) and set(filtered["algorithm"]) == {"tarjan"} and set(filtered["events"]) == {2000}
     assert app.get("download_button")
+    next(widget for widget in app.multiselect if widget.label == "Algorithms").set_value(["kosaraju"]).run()
+    assert not app.exception
+    kosaraju = app.dataframe[0].value
+    assert set(kosaraju["algorithm"]) == {"kosaraju"}
+    assert set(kosaraju["scenario"]) == set(filtered["scenario"])
+    assert kosaraju["correct_trials"].eq(5).all()
+    assert kosaraju[["runtime_ms", "peak_python_kib", "peak_resident_mib"]].notna().all().all()
     scaling = next(widget for widget in app.selectbox if widget.key == "scaling-algorithm")
     scaling.set_value("tarjan").run()
     assert not app.exception
